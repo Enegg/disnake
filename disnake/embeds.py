@@ -23,19 +23,6 @@ from .utils import MISSING
 __all__ = ("Embed",)
 
 
-# backwards compatibility, hidden from type-checkers to have them show errors on access
-if not TYPE_CHECKING:
-
-    def __getattr__(name: str) -> object:
-        if name == "EmptyEmbed":
-            utils.warn_deprecated(
-                "`EmptyEmbed` is deprecated and will be removed in a future version. Use `None` instead.",
-                stacklevel=2,
-            )
-            return None
-        msg = f"module '{__name__}' has no attribute '{name}'"
-        raise AttributeError(msg)
-
 
 # TODO: rework these proxy classes into dataclasses
 class EmbedProxy:
@@ -242,13 +229,6 @@ class Embed:
         self._flags: int = 0
 
         self._files: dict[_FileKey, File] = {}
-
-    if not TYPE_CHECKING:
-        # n.b. this is the only use site of classproperty
-        @utils.classproperty
-        @utils.deprecated("Embed.Empty is deprecated. Use None instead.", stacklevel=2)
-        def Empty(self) -> None:
-            return None
 
     @classmethod
     def from_dict(cls, data: EmbedData) -> Self:

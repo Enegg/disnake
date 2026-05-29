@@ -16,7 +16,6 @@ from typing import (
     TypedDict,
     TypeVar,
     cast,
-    overload,
 )
 
 import disnake
@@ -672,7 +671,6 @@ class InteractionBotBase(CommonBotBase):
         """
         return self._get_app_command(ApplicationCommandType.message, name, guild_id=guild_id)  # pyright: ignore[reportReturnType]
 
-    @overload
     def slash_command(
         self,
         *,
@@ -686,43 +684,7 @@ class InteractionBotBase(CommonBotBase):
         guild_ids: Sequence[int] | None = None,
         connectors: dict[str, str] | None = None,
         auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[[CommandCallback], InvokableSlashCommand]: ...
-
-    @overload
-    @utils.deprecated("`dm_permission` is deprecated. Use `contexts` instead.")
-    def slash_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        description: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        options: list[Option] | None = None,
-        guild_ids: Sequence[int] | None = None,
-        connectors: dict[str, str] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[[CommandCallback], InvokableSlashCommand]: ...
-
-    def slash_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        description: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        options: list[Option] | None = None,
-        guild_ids: Sequence[int] | None = None,
-        connectors: dict[str, str] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
+        **kwargs: Any,
     ) -> Callable[[CommandCallback], InvokableSlashCommand]:
         r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.slash_command` and adds it to
         the internal command list.
@@ -744,14 +706,6 @@ class InteractionBotBase(CommonBotBase):
         options: :class:`list`\[:class:`.Option`]
             The list of slash command options. The options will be visible in Discord.
             This is the old way of specifying options. Consider using :ref:`param_syntax` instead.
-        dm_permission: :class:`bool`
-            Whether this command can be used in DMs.
-            Defaults to ``True``.
-
-            .. deprecated:: 2.10
-                Use ``contexts`` instead.
-                This is equivalent to the :attr:`.InteractionContextTypes.bot_dm` flag.
-
         default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
             The default required permissions for this command.
             See :attr:`.ApplicationCommand.default_member_permissions` for details.
@@ -809,11 +763,10 @@ class InteractionBotBase(CommonBotBase):
         """
 
         def decorator(func: CommandCallback) -> InvokableSlashCommand:
-            result = slash_command(  # pyright: ignore[reportDeprecated]
+            result = slash_command(
                 name=name,
                 description=description,
                 options=options,
-                dm_permission=dm_permission,
                 default_member_permissions=default_member_permissions,
                 nsfw=nsfw,
                 install_types=install_types,

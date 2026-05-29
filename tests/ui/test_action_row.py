@@ -19,7 +19,7 @@ button1 = Button()
 button2 = Button()
 button3 = Button()
 select = StringSelect()
-text_input = TextInput(label="a", custom_id="b")  # pyright: ignore[reportDeprecated]
+text_input = TextInput(custom_id="b")
 separator = Separator()
 label__text = Label("a", text_input)
 label__select = Label("a", select)
@@ -63,19 +63,6 @@ class TestActionRow:
             assert [(type(c), c.custom_id) for c in actual] == [
                 (type(c), c.custom_id) for c in expected
             ]
-
-    def test_rows_from_message__invalid(self) -> None:
-        message = mock.Mock(disnake.Message)
-        message.components = [ActionRow(text_input)._underlying]
-
-        # check non-strict behavior
-        non_strict = ActionRow.rows_from_message(message, strict=False)
-        assert len(non_strict) == 1
-        assert len(non_strict[0]) == 0
-
-        # check (default) strict behavior
-        with pytest.raises(TypeError, match=r"Encountered unknown component type: .*text_input"):
-            ActionRow.rows_from_message(message)
 
     def test_walk_components(self) -> None:
         rows = [
@@ -168,10 +155,10 @@ def test_normalize_components__modal(value, expected) -> None:
 def test_normalize_components__invalid() -> None:
     for value in (42, [42], [ActionRow(), 42], iter([button1])):
         with pytest.raises(TypeError, match=r"`components` must be a"):
-            normalize_components(value)  # pyright: ignore[reportArgumentType, reportCallIssue]
+            normalize_components(value)  # pyright: ignore[reportArgumentType]
     for value in ([[[]]], [[[ActionRow()]]]):
         with pytest.raises(TypeError, match=r"components should be of type"):
-            normalize_components(value)  # pyright: ignore[reportArgumentType, reportCallIssue]
+            normalize_components(value)  # pyright: ignore[reportArgumentType]
 
 
 def test_normalize_components_to_dict() -> None:

@@ -21,7 +21,6 @@ if TYPE_CHECKING:
         Section,
         Separator,
         TextDisplay,
-        TextInput,
     )
     from .select import ChannelSelect, MentionableSelect, RoleSelect, StringSelect, UserSelect
 
@@ -32,10 +31,9 @@ AnySelect: TypeAlias = Union[
 
 # valid `ActionRow.components` item types in a message/modal
 ActionRowMessageComponent: TypeAlias = Union["Button", "AnySelect"]
-ActionRowModalComponent: TypeAlias = "TextInput"  # deprecated
 
 # valid message component types (v1/v2)
-MessageTopLevelComponentV1: TypeAlias = "ActionRow[ActionRowMessageComponent]"
+MessageTopLevelComponentV1: TypeAlias = "ActionRow"
 MessageTopLevelComponentV2: TypeAlias = Union[
     "Section",
     "TextDisplay",
@@ -47,31 +45,20 @@ MessageTopLevelComponentV2: TypeAlias = Union[
 MessageTopLevelComponent: TypeAlias = Union[MessageTopLevelComponentV1, MessageTopLevelComponentV2]  # noqa: UP007
 
 # valid modal component types (separate type with ActionRow until fully deprecated)
-ModalTopLevelComponent_: TypeAlias = Union[
+ModalTopLevelComponent: TypeAlias = Union[
     "TextDisplay",
     "Label",
 ]
-ModalTopLevelComponent: TypeAlias = Union[
-    ModalTopLevelComponent_,
-    "ActionRow[ActionRowModalComponent]",  # deprecated
-]
-
-ActionRowChildT = TypeVar(
-    "ActionRowChildT",
-    ActionRowMessageComponent,
-    ActionRowModalComponent,
-    infer_variance=True,
-)
 
 NonActionRowChildT = TypeVar(
     "NonActionRowChildT",
-    bound=MessageTopLevelComponentV2 | ModalTopLevelComponent_,
+    bound=MessageTopLevelComponentV2 | ModalTopLevelComponent,
 )
 
 # generic utility type for any single ui component (within some generic bounds)
 AnyUIComponentInput: TypeAlias = Union[
-    ActionRowChildT,  # action row child component
-    "ActionRow[ActionRowChildT]",  # action row with given child types
+    ActionRowMessageComponent,  # action row child component
+    "ActionRow",  # action row with given child types
     NonActionRowChildT,  # some subset of (v2) components that work outside of action rows
 ]
 
@@ -79,16 +66,12 @@ AnyUIComponentInput: TypeAlias = Union[
 # This represents valid input types where components are expected,
 # providing some shortcuts/quality-of-life input shapes.
 ComponentInput: TypeAlias = (
-    AnyUIComponentInput[ActionRowChildT, NonActionRowChildT]
-    | Sequence[AnyUIComponentInput[ActionRowChildT, NonActionRowChildT] | Sequence[ActionRowChildT]]
+    AnyUIComponentInput[NonActionRowChildT]
+    | Sequence[AnyUIComponentInput[NonActionRowChildT] | Sequence[ActionRowMessageComponent]]
 )
 
-MessageComponents = ComponentInput[ActionRowMessageComponent, MessageTopLevelComponentV2]
-
-ModalComponents = ComponentInput[
-    ActionRowModalComponent,  # deprecated
-    ModalTopLevelComponent_,
-]
+MessageComponents = ComponentInput[MessageTopLevelComponentV2]
+ModalComponents = ComponentInput[ModalTopLevelComponent]
 
 
 class MessageWithComponents(Protocol):

@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, NoReturn, SupportsIndex, cast, overload
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, SupportsIndex, cast, overload
 
 from typing_extensions import TypeVar
 
-from .. import utils
 from ..components import (
     ActionRow as ActionRowComponent,
     ActionRowChildComponent,
@@ -36,9 +35,7 @@ from ..components import (
 from ..enums import ComponentType
 from ..utils import assert_never, copy_doc
 from ._types import (
-    ActionRowChildT,
     ActionRowMessageComponent,
-    ActionRowModalComponent,
     ComponentInput,
     MessageTopLevelComponent,
     MessageWithComponents,
@@ -75,34 +72,16 @@ __all__ = (
     "ActionRow",
     "Components",
     "MessageUIComponent",
-    "ModalUIComponent",
     "walk_components",
     "components_from_message",
 )
 
 # FIXME(3.0): legacy
 MessageUIComponent: TypeAlias = ActionRowMessageComponent
-ModalUIComponent: TypeAlias = ActionRowModalComponent
-Components: TypeAlias = ComponentInput[ActionRowChildT, NoReturn]
-
-MessageActionRowT = TypeVar(
-    "MessageActionRowT", bound="ActionRow[ActionRowMessageComponent]", infer_variance=True
-)
-ModalActionRowT = TypeVar(
-    "ModalActionRowT", bound="ActionRow[ActionRowModalComponent]", infer_variance=True
-)
-
-# TODO(3.0): deprecate ActionRowModalComponent
-ActionRowChildDefaultT = TypeVar(
-    "ActionRowChildDefaultT",
-    ActionRowMessageComponent,
-    ActionRowModalComponent,
-    infer_variance=True,
-    default=ActionRowMessageComponent,
-)
+Components: TypeAlias = ComponentInput[NoReturn]
 
 
-class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
+class ActionRow(UIComponent):
     r"""Represents a UI action row. Useful for lower level component manipulation.
 
     .. collapse:: operations
@@ -171,9 +150,9 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = ("children", "_id")
 
-    def __init__(self, *components: ActionRowChildDefaultT, id: int = 0) -> None:
+    def __init__(self, *components: ActionRowMessageComponent, id: int = 0) -> None:
         self._id: int = id
-        self.children: list[ActionRowChildDefaultT] = list(components)
+        self.children: list[ActionRowMessageComponent] = list(components)
 
     def __len__(self) -> int:
         return len(self.children)
@@ -188,13 +167,6 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
     @id.setter
     def id(self, value: int) -> None:
         self._id = value
-
-    if not TYPE_CHECKING:
-
-        @property
-        @utils.deprecated("Use `.children` instead.")
-        def _children(self) -> list[ActionRowChildDefaultT]:
-            return self.children
 
     @property
     def width(self) -> int:
@@ -217,7 +189,7 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
     def from_component(cls, action_row: ActionRowComponent) -> Self:
         return cls(
             *cast(
-                "list[ActionRowChildDefaultT]",
+                "list[ActionRowMessageComponent]",
                 [_to_ui_component(c) for c in action_row.children],
             ),
             id=action_row.id,
@@ -227,26 +199,25 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
         del self.children[index]
 
     @overload
-    def __getitem__(self, index: SupportsIndex) -> ActionRowChildDefaultT: ...
+    def __getitem__(self, index: SupportsIndex) -> ActionRowMessageComponent: ...
 
     @overload
-    def __getitem__(self, index: slice[SupportsIndex | None]) -> list[ActionRowChildDefaultT]: ...
+    def __getitem__(
+        self, index: slice[SupportsIndex | None]
+    ) -> list[ActionRowMessageComponent]: ...
 
     def __getitem__(
         self, index: SupportsIndex | slice[SupportsIndex | None]
-    ) -> ActionRowChildDefaultT | list[ActionRowChildDefaultT]:
+    ) -> ActionRowMessageComponent | list[ActionRowMessageComponent]:
         return self.children[index]
 
-    def __iter__(self) -> Iterator[ActionRowChildDefaultT]:
+    def __iter__(self) -> Iterator[ActionRowMessageComponent]:
         return iter(self.children)
 
     @classmethod
     def rows_from_message(
-        cls,
-        message: MessageWithComponents,
-        *,
-        strict: bool = True,
-    ) -> list[ActionRow[ActionRowMessageComponent]]:
+        cls, message: MessageWithComponents, *, strict: bool = True
+    ) -> list[ActionRow]:
         r"""Create a list of up to 5 action rows from the components on an existing message.
 
         This will abide by existing component format on the message, including component
@@ -277,7 +248,7 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
         :class:`list`\[:class:`ActionRow`]:
             The action rows parsed from the components on the message.
         """
-        rows: list[ActionRow[ActionRowMessageComponent]] = []
+        rows: list[ActionRow] = []
         for row in message.components:
             if not isinstance(row, ActionRowComponent):
                 # can happen if message uses components v2
@@ -298,8 +269,8 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
 
     @staticmethod
     def walk_components(
-        action_rows: Sequence[ActionRow[ActionRowChildT]],
-    ) -> Generator[tuple[ActionRow[ActionRowChildT], ActionRowChildT]]:
+        action_rows: Sequence[ActionRow],
+    ) -> Generator[tuple[ActionRow, ActionRowMessageComponent]]:
         r"""Iterate over the components in a sequence of action rows, yielding each
         individual component together with the action row of which it is a child.
 
@@ -324,23 +295,9 @@ class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
                 yield row, component
 
 
-# n.b. the typings with `modal = True` are technically slightly off here,
-# however this is only used internally and does not affect public typings
-@overload
 def normalize_components(
-    components: ComponentInput[NoReturn, NonActionRowChildT], /, modal: bool = False
-) -> Sequence[NonActionRowChildT]: ...
-
-
-@overload
-def normalize_components(
-    components: ComponentInput[ActionRowChildT, NonActionRowChildT], /, modal: bool = False
-) -> Sequence[ActionRow[ActionRowChildT] | NonActionRowChildT]: ...
-
-
-def normalize_components(
-    components: ComponentInput[ActionRowChildT, NonActionRowChildT], /, modal: bool = False
-) -> Sequence[ActionRow[ActionRowChildT] | NonActionRowChildT]:
+    components: ComponentInput[NonActionRowChildT], /
+) -> Sequence[ActionRow | NonActionRowChildT]:
     """Wraps consecutive actionrow-compatible components or lists in `ActionRow`s,
     while respecting the width limit. Other components are returned as-is.
 
@@ -350,24 +307,22 @@ def normalize_components(
     if not isinstance(components, Sequence):
         components = [components]
 
-    result: list[ActionRow[ActionRowChildT] | NonActionRowChildT] = []
-    auto_row: ActionRow[ActionRowChildT] = ActionRow[ActionRowChildT]()
-
-    wrap_types = TextInput if modal else WrappedComponent
+    result: list[ActionRow | NonActionRowChildT] = []
+    auto_row = ActionRow()
 
     for component in components:
-        if isinstance(component, wrap_types):
+        if isinstance(component, WrappedComponent):
             # action row child component, try to insert into current row, otherwise create new row
             try:
                 auto_row.children.append(component)
             except ValueError:
                 result.append(auto_row)
-                auto_row = ActionRow[ActionRowChildT](component)
+                auto_row = ActionRow(component)
         else:
             if auto_row.width > 0:
                 # if the current action row has items, finish it
                 result.append(auto_row)
-                auto_row = ActionRow[ActionRowChildT]()
+                auto_row = ActionRow()
 
             if isinstance(component, UIComponent):
                 # append non-actionrow-child components as-is
@@ -375,7 +330,7 @@ def normalize_components(
                 result.append(component)
 
             elif isinstance(component, Sequence):
-                result.append(ActionRow[ActionRowChildT](*component))
+                result.append(ActionRow(*component))
 
             else:
                 assert_never(component)
@@ -393,7 +348,7 @@ def normalize_components(
 
 
 def normalize_components_to_dict(
-    components: ComponentInput[ActionRowChildT, NonActionRowChildT],
+    components: ComponentInput[NonActionRowChildT],
 ) -> tuple[list[MessageTopLevelComponentPayload], bool]:
     """`normalize_components`, but also turns components into dicts.
     Returns ([d1, d2, ...], has_v2_component).
@@ -423,7 +378,7 @@ def _walk_internal(component: ComponentT, seen: set[ComponentT]) -> Iterator[Com
 
     if isinstance(component, (ActionRowComponent, ActionRow)):
         for item in component.children:
-            yield from _walk_internal(item, seen)
+            yield from _walk_internal(item, seen)  # pyright: ignore[reportReturnType]
     elif isinstance(component, (SectionComponent, Section)):
         yield from _walk_internal(component.accessory, seen)
         for item in component.children:

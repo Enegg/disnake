@@ -9,7 +9,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     TypeVar,
-    overload,
 )
 
 from disnake import utils
@@ -434,7 +433,6 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         .. versionadded:: 2.6
     """
 
-    @overload
     def __init__(
         self,
         func: CommandCallback,
@@ -442,46 +440,6 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         name: LocalizedOptional = None,
         description: LocalizedOptional = None,
         options: list[Option] | None = None,
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        connectors: dict[str, str] | None = None,
-        autocompleters: dict[str, Choices | Callable[..., Choices | None]] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> None: ...
-
-    @overload
-    @utils.deprecated("`dm_permission` is deprecated. Use `contexts` instead.")
-    def __init__(
-        self,
-        func: CommandCallback,
-        *,
-        name: LocalizedOptional = None,
-        description: LocalizedOptional = None,
-        options: list[Option] | None = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        connectors: dict[str, str] | None = None,
-        autocompleters: dict[str, Choices | Callable[..., Choices | None]] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> None: ...
-
-    def __init__(
-        self,
-        func: CommandCallback,
-        *,
-        name: LocalizedOptional = None,
-        description: LocalizedOptional = None,
-        options: list[Option] | None = None,
-        dm_permission: bool | None = None,  # deprecated
         default_member_permissions: Permissions | int | None = None,
         nsfw: bool | None = None,
         install_types: ApplicationInstallTypes | None = None,
@@ -529,13 +487,12 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         except AttributeError:
             pass
 
-        self.body: SlashCommand = SlashCommand(  # pyright: ignore[reportDeprecated]
+        self.body: SlashCommand = SlashCommand(
             name=name_loc._upgrade(self.name, key=self.docstring["localization_key_name"]),
             description=desc_loc._upgrade(
                 self.docstring["description"] or "-", key=self.docstring["localization_key_desc"]
             ),
             options=options or [],
-            dm_permission=dm_permission,
             default_member_permissions=default_member_permissions,
             nsfw=nsfw,
             install_types=install_types,
@@ -808,47 +765,10 @@ class InvokableSlashCommand(InvokableApplicationCommand):
             await self.invoke_children(inter)
 
 
-@overload
 def slash_command(
     *,
     name: LocalizedOptional = None,
     description: LocalizedOptional = None,
-    default_member_permissions: Permissions | int | None = None,
-    nsfw: bool | None = None,
-    install_types: ApplicationInstallTypes | None = None,
-    contexts: InteractionContextTypes | None = None,
-    options: list[Option] | None = None,
-    guild_ids: Sequence[int] | None = None,
-    connectors: dict[str, str] | None = None,
-    auto_sync: bool | None = None,
-    **kwargs: Unpack[_AppCommandArgs],
-) -> Callable[[CommandCallback], InvokableSlashCommand]: ...
-
-
-@overload
-@utils.deprecated("`dm_permission` is deprecated. Use `contexts` instead.")
-def slash_command(
-    *,
-    name: LocalizedOptional = None,
-    description: LocalizedOptional = None,
-    dm_permission: bool | None = None,  # deprecated
-    default_member_permissions: Permissions | int | None = None,
-    nsfw: bool | None = None,
-    install_types: ApplicationInstallTypes | None = None,
-    contexts: InteractionContextTypes | None = None,
-    options: list[Option] | None = None,
-    guild_ids: Sequence[int] | None = None,
-    connectors: dict[str, str] | None = None,
-    auto_sync: bool | None = None,
-    **kwargs: Unpack[_AppCommandArgs],
-) -> Callable[[CommandCallback], InvokableSlashCommand]: ...
-
-
-def slash_command(
-    *,
-    name: LocalizedOptional = None,
-    description: LocalizedOptional = None,
-    dm_permission: bool | None = None,  # deprecated
     default_member_permissions: Permissions | int | None = None,
     nsfw: bool | None = None,
     install_types: ApplicationInstallTypes | None = None,
@@ -903,14 +823,6 @@ def slash_command(
     options: :class:`list`\[:class:`.Option`]
         The list of slash command options. The options will be visible in Discord.
         This is the old way of specifying options. Consider using :ref:`param_syntax` instead.
-    dm_permission: :class:`bool`
-        Whether this command can be used in DMs.
-        Defaults to ``True``.
-
-        .. deprecated:: 2.10
-            Use ``contexts`` instead.
-            This is equivalent to the :attr:`.InteractionContextTypes.bot_dm` flag.
-
     default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
         The default required permissions for this command.
         See :attr:`.ApplicationCommand.default_member_permissions` for details.
@@ -952,12 +864,11 @@ def slash_command(
         if guild_ids and not all(isinstance(guild_id, int) for guild_id in guild_ids):
             msg = "guild_ids must be a sequence of int."
             raise ValueError(msg)
-        return InvokableSlashCommand(  # pyright: ignore[reportDeprecated]
+        return InvokableSlashCommand(
             func,
             name=name,
             description=description,
             options=options,
-            dm_permission=dm_permission,
             default_member_permissions=default_member_permissions,
             nsfw=nsfw,
             install_types=install_types,
