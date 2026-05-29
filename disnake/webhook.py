@@ -22,20 +22,20 @@ from urllib.parse import quote as urlquote
 
 import aiohttp
 
-from .. import utils
-from ..asset import Asset
-from ..channel import PartialMessageable
-from ..enums import WebhookType, try_enum
-from ..errors import DiscordServerError, Forbidden, HTTPException, NotFound, WebhookTokenMissing
-from ..file import File
-from ..flags import MessageFlags
-from ..http import USER_AGENT, Route, set_attachments, to_multipart, to_multipart_with_attachments
-from ..mentions import AllowedMentions
-from ..message import Message
-from ..mixins import Hashable
-from ..object import Object
-from ..ui.action_row import normalize_components_to_dict
-from ..user import BaseUser, ClientUser, User
+from . import utils
+from .asset import Asset
+from .channel import PartialMessageable
+from .enums import WebhookType, try_enum
+from .errors import DiscordServerError, Forbidden, HTTPException, NotFound, WebhookTokenMissing
+from .file import File
+from .flags import MessageFlags
+from .http import USER_AGENT, Route, set_attachments, to_multipart, to_multipart_with_attachments
+from .mentions import AllowedMentions
+from .message import Message
+from .mixins import Hashable
+from .object import Object
+from .ui.action_row import normalize_components_to_dict
+from .user import BaseUser, ClientUser, User
 
 __all__ = (
     "Webhook",
@@ -52,22 +52,22 @@ if TYPE_CHECKING:
 
     from typing_extensions import Self
 
-    from ..abc import Snowflake
-    from ..asset import AssetBytes
-    from ..channel import ForumChannel, MediaChannel, StageChannel, TextChannel, VoiceChannel
-    from ..embeds import Embed
-    from ..guild import Guild
-    from ..http import HTTPClient, Response
-    from ..message import Attachment, MessageReference, PartialMessage, SharedClientTheme
-    from ..poll import Poll
-    from ..state import ConnectionState
-    from ..types.embed import Embed as EmbedPayload
-    from ..types.interactions import (
+    from .abc import Snowflake
+    from .asset import AssetBytes
+    from .channel import ForumChannel, MediaChannel, StageChannel, TextChannel, VoiceChannel
+    from .embeds import Embed
+    from .guild import Guild
+    from .http import HTTPClient, Response
+    from .message import Attachment, MessageReference, PartialMessage, SharedClientTheme
+    from .poll import Poll
+    from .state import ConnectionState
+    from .types.embed import Embed as EmbedPayload
+    from .types.interactions import (
         InteractionCallbackResponse as InteractionCallbackResponsePayload,
     )
-    from ..types.message import Message as MessagePayload
-    from ..types.webhook import Webhook as WebhookPayload
-    from ..ui._types import MessageComponents
+    from .types.message import Message as MessagePayload
+    from .types.webhook import Webhook as WebhookPayload
+    from .ui._types import MessageComponents
 
 MISSING = utils.MISSING
 
@@ -613,14 +613,8 @@ def handle_message_parameters_dict(
     # components v2 cannot be used with other content fields
     # (n.b. this doesn't take into account editing messages that *already* have content/embeds,
     # since we can't know that for certain with partial messages anyway)
-    if (
-        flags
-        and flags.is_components_v2
-        and (content or embeds or poll or shared_client_theme)
-    ):
-        msg = (
-            "Cannot use v2 components with content, embeds, poll, or shared_client_theme"
-        )
+    if flags and flags.is_components_v2 and (content or embeds or poll or shared_client_theme):
+        msg = "Cannot use v2 components with content, embeds, poll, or shared_client_theme"
         raise ValueError(msg)
 
     # flags
@@ -749,7 +743,8 @@ def handle_message_parameters(
 
 
 async_context: ContextVar[AsyncWebhookAdapter] = ContextVar(
-    "async_webhook_context", default=AsyncWebhookAdapter()
+    "async_webhook_context",
+    default=AsyncWebhookAdapter(),  # noqa: B039
 )
 
 

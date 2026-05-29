@@ -47,7 +47,7 @@ from ..permissions import Permissions
 from ..role import Role
 from ..ui.action_row import normalize_components
 from ..user import ClientUser, User
-from ..webhook.async_ import (
+from ..webhook import (
     Webhook,
     WebhookMessage,
     async_context,
