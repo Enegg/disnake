@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, Union
+from typing import TYPE_CHECKING, Protocol, TypeAlias, Union
 
-from typing_extensions import ParamSpec, TypeVar
+from typing_extensions import TypeVar
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -24,23 +24,14 @@ if TYPE_CHECKING:
         TextInput,
     )
     from .select import ChannelSelect, MentionableSelect, RoleSelect, StringSelect, UserSelect
-    from .view import View
 
-V_co = TypeVar("V_co", bound="View | None", covariant=True, default=None)
-# strict View-bound TypeVar used in decorators
-V_deco = TypeVar("V_deco", bound="View", covariant=True)
-P = ParamSpec("P")
 
 AnySelect: TypeAlias = Union[
-    "ChannelSelect[V_co]",
-    "MentionableSelect[V_co]",
-    "RoleSelect[V_co]",
-    "StringSelect[V_co]",
-    "UserSelect[V_co]",
+    "ChannelSelect", "MentionableSelect", "RoleSelect", "StringSelect", "UserSelect"
 ]
 
 # valid `ActionRow.components` item types in a message/modal
-ActionRowMessageComponent: TypeAlias = Union["Button[Any]", "AnySelect[Any]"]
+ActionRowMessageComponent: TypeAlias = Union["Button", "AnySelect"]
 ActionRowModalComponent: TypeAlias = "TextInput"  # deprecated
 
 # valid message component types (v1/v2)

@@ -2,23 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    ClassVar,
-    TypeAlias,
-    TypeVar,
-    overload,
-)
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, ClassVar, TypeAlias
 
 from ...abc import Snowflake
 from ...components import SelectOption, StringSelectMenu
 from ...enums import ComponentType, SelectDefaultValueType
 from ...utils import MISSING
-from .._types import P, V_co, V_deco
-from ..item import DecoratedItem, ItemCallbackType
-from .base import BaseSelect, _create_decorator
+from .base import BaseSelect
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -27,12 +18,7 @@ if TYPE_CHECKING:
     from ...partial_emoji import PartialEmoji
 
 
-__all__ = (
-    "StringSelect",
-    "Select",
-    "string_select",
-    "select",
-)
+__all__ = ("StringSelect",)
 
 
 # n.b. list + tuple instead of simply Sequence[str], as it would otherwise match plain strs as well
@@ -48,7 +34,7 @@ def _parse_select_options(options: SelectOptionInput) -> list[SelectOption]:
     return [opt if isinstance(opt, SelectOption) else SelectOption(label=opt) for opt in options]
 
 
-class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
+class StringSelect(BaseSelect[StringSelectMenu, str]):
     r"""Represents a UI string select menu.
 
     This is usually represented as a drop down menu.
@@ -96,12 +82,6 @@ class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
         sequential identifiers to the components in the message or modal.
 
         .. versionadded:: 2.11
-    row: :class:`int` | :data:`None`
-        The relative row this select menu belongs to. A Discord component can only have 5
-        rows. By default, items are arranged automatically into those 5 rows. If you'd
-        like to control the relative positioning of the row then passing an index is advised.
-        For example, row=1 will show up before row=2. Defaults to :data:`None`, which is automatic
-        ordering. The row number must be between 0 and 4 (i.e. zero indexed).
 
     Attributes
     ----------
@@ -127,7 +107,6 @@ class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
         options: SelectOptionInput = MISSING,
         required: bool = True,
         id: int = 0,
-        row: int | None = None,
     ) -> None:
         super().__init__(
             StringSelectMenu,
@@ -140,7 +119,6 @@ class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
             default_values=None,
             required=required,
             id=id,
-            row=row,
         )
         self._underlying.options = [] if options is MISSING else _parse_select_options(options)
 
@@ -155,7 +133,6 @@ class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
             options=component.options,
             required=component.required,
             id=component.id,
-            row=None,
         )
 
     @property
@@ -233,106 +210,5 @@ class StringSelect(BaseSelect[StringSelectMenu, str, V_co]):
         ValueError
             The number of options exceeds 25.
         """
-        if len(self._underlying.options) >= 25:
-            msg = "maximum number of options already provided"
-            raise ValueError(msg)
-
+        assert len(self._underlying.options) < 25
         self._underlying.options.append(option)
-
-
-Select = StringSelect  # backwards compatibility
-
-
-S_co = TypeVar("S_co", bound="StringSelect[Any]", covariant=True)
-
-
-@overload
-def string_select(
-    *,
-    placeholder: str | None = None,
-    custom_id: str = ...,
-    min_values: int = 1,
-    max_values: int = 1,
-    options: SelectOptionInput = ...,
-    disabled: bool = False,
-    id: int = 0,
-    row: int | None = None,
-) -> Callable[
-    [ItemCallbackType[V_deco, StringSelect[Any]]], DecoratedItem[StringSelect[V_deco]]
-]: ...
-
-
-@overload
-def string_select(
-    cls: Callable[P, S_co], *_: P.args, **kwargs: P.kwargs
-) -> Callable[[ItemCallbackType[V_deco, S_co]], DecoratedItem[S_co]]: ...
-
-
-def string_select(
-    cls: Callable[..., S_co] = StringSelect[Any], **kwargs: Any
-) -> Callable[[ItemCallbackType[V_deco, S_co]], DecoratedItem[S_co]]:
-    r"""A decorator that attaches a string select menu to a component.
-
-    The function being decorated should have three parameters: ``self`` representing
-    the :class:`disnake.ui.View`, the :class:`disnake.ui.StringSelect` that was
-    interacted with, and the :class:`disnake.MessageInteraction`.
-
-    In order to get the selected items that the user has chosen within the callback
-    use :attr:`StringSelect.values`.
-
-    .. versionchanged:: 2.7
-        Renamed from ``select`` to ``string_select``.
-
-    Parameters
-    ----------
-    cls: :class:`~collections.abc.Callable`\[..., :class:`StringSelect`]
-        A callable (such as a :class:`StringSelect` subclass) returning an instance of a :class:`StringSelect`.
-        If provided, the other parameters described below do not apply.
-        Instead, this decorator will accept the same keyword arguments as the passed callable does.
-
-        .. versionadded:: 2.6
-    placeholder: :class:`str` | :data:`None`
-        The placeholder text that is shown if nothing is selected, if any.
-    custom_id: :class:`str`
-        The ID of the select menu that gets received during an interaction.
-        It is recommended not to set this parameter to prevent conflicts.
-    min_values: :class:`int`
-        The minimum number of items that must be chosen for this select menu.
-        Defaults to 1 and must be between 1 and 25.
-    max_values: :class:`int`
-        The maximum number of items that must be chosen for this select menu.
-        Defaults to 1 and must be between 1 and 25.
-    options: :class:`~collections.abc.Sequence`\[:class:`disnake.SelectOption` | :class:`str`] | :class:`~collections.abc.Mapping`\[:class:`str`, :class:`str`]
-        A list of options that can be selected in this menu. Use explicit :class:`.SelectOption`\s
-        for fine-grained control over the options. Alternatively, a list of strings will be treated
-        as a list of labels, and a mapping/dict will be treated as a mapping of labels to values.
-
-        .. versionchanged:: 2.5
-            Now also accepts a list of str or a dict of str to str, which are then appropriately parsed as
-            :class:`.SelectOption` labels and values.
-
-    disabled: :class:`bool`
-        Whether the select is disabled. Defaults to ``False``.
-    id: :class:`int`
-        The numeric identifier for the component. Must be unique within a view.
-        If set to ``0`` (the default) when sending a component, the API will assign
-        sequential identifiers to the components in the view.
-
-        .. versionadded:: 2.11
-    row: :class:`int` | :data:`None`
-        The relative row this select menu belongs to. A Discord component can only have 5
-        rows. By default, items are arranged automatically into those 5 rows. If you'd
-        like to control the relative positioning of the row then passing an index is advised.
-        For example, row=1 will show up before row=2. Defaults to :data:`None`, which is automatic
-        ordering. The row number must be between 0 and 4 (i.e. zero indexed).
-
-    Raises
-    ------
-    TypeError
-        The decorated function was not a coroutine function,
-        or the ``cls`` parameter was not a callable or a subclass of :class:`StringSelect`.
-    """
-    return _create_decorator(cls, **kwargs)
-
-
-select = string_select  # backwards compatibility

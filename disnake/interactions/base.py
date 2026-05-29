@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import (
@@ -30,7 +29,6 @@ from ..enums import (
     try_enum,
 )
 from ..errors import (
-    HTTPException,
     InteractionNotEditable,
     InteractionNotResponded,
     InteractionResponded,
@@ -95,7 +93,6 @@ if TYPE_CHECKING:
     from ..types.webhook import Webhook as WebhookPayload
     from ..ui._types import MessageComponents, ModalComponents, ModalTopLevelComponent
     from ..ui.modal import Modal
-    from ..ui.view import View
     from .message import MessageInteraction
     from .modal import ModalInteraction
 
@@ -468,13 +465,11 @@ class Interaction(Generic[ClientT]):
         file: File = MISSING,
         files: list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
-        view: View | None = MISSING,
         components: MessageComponents | None = MISSING,
         poll: Poll = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = None,
-        delete_after: float | None = None,
     ) -> InteractionMessage:
         r"""|coro|
 
@@ -526,9 +521,6 @@ class Interaction(Generic[ClientT]):
             .. versionchanged:: 2.5
                 Supports passing :data:`None` to clear attachments.
 
-        view: :class:`~disnake.ui.View` | :data:`None`
-            The updated view to update this message with. This cannot be mixed with ``components``.
-            If :data:`None` is passed then the view is removed.
         components: |components_type| | :data:`None`
             A list of components to update this message with. This cannot be mixed with ``view``.
             If :data:`None` is passed then the components are removed.
@@ -569,16 +561,6 @@ class Interaction(Generic[ClientT]):
 
             .. versionadded:: 2.9
 
-        delete_after: :class:`float` | :data:`None`
-            If provided, the number of seconds to wait in the background
-            before deleting the message we just edited. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`Interaction.expires_at`/:attr:`~Interaction.is_expired`).
-
-            .. versionadded:: 2.10
-
         Raises
         ------
         HTTPException
@@ -615,7 +597,6 @@ class Interaction(Generic[ClientT]):
             attachments=attachments,
             embed=embed,
             embeds=embeds,
-            view=view,
             components=components,
             poll=poll,
             suppress_embeds=suppress_embeds,
@@ -642,16 +623,9 @@ class Interaction(Generic[ClientT]):
         state = _InteractionMessageState(self, self._state)
         message = InteractionMessage(state=state, channel=self.channel, data=data)  # pyright: ignore[reportArgumentType]
         self._update_last_response(message)
-
-        if view and not view.is_finished():
-            self._state.store_view(view, message.id)
-
-        if delete_after is not None:
-            await self.delete_original_response(delay=delete_after)
-
         return message
 
-    async def delete_original_response(self, *, delay: float | None = None) -> None:
+    async def delete_original_response(self) -> None:
         """|coro|
 
         Deletes the original interaction response message.
@@ -663,16 +637,6 @@ class Interaction(Generic[ClientT]):
 
             This function was renamed from ``delete_original_message``.
 
-        Parameters
-        ----------
-        delay: :class:`float` | :data:`None`
-            If provided, the number of seconds to wait in the background
-            before deleting the original response message. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`Interaction.expires_at`/:attr:`~Interaction.is_expired`).
-
         Raises
         ------
         HTTPException
@@ -681,26 +645,12 @@ class Interaction(Generic[ClientT]):
             Deleted a message that is not yours.
         """
         adapter = async_context.get()
-        deleter = adapter.delete_original_interaction_response(
-            self.application_id,
-            self.token,
-            session=self._session,
-        )
-
-        if delay is not None:
-
-            async def delete(delay: float) -> None:
-                await asyncio.sleep(delay)
-                try:
-                    await deleter
-                except HTTPException:
-                    pass
-
-            asyncio.create_task(delete(delay))
-            return
-
         try:
-            await deleter
+            await adapter.delete_original_interaction_response(
+                self.application_id,
+                self.token,
+                session=self._session,
+            )
         except NotFound as e:
             if e.code == 10015:
                 raise InteractionNotResponded(self) from e
@@ -721,13 +671,11 @@ class Interaction(Generic[ClientT]):
         file: File = MISSING,
         files: list[File] = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
-        view: View = MISSING,
         components: MessageComponents = MISSING,
         tts: bool = False,
         ephemeral: bool = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        delete_after: float = MISSING,
         poll: Poll = MISSING,
     ) -> InteractionMessage | WebhookMessage:
         r"""|coro|
@@ -762,10 +710,8 @@ class Interaction(Generic[ClientT]):
             are used instead.
         tts: :class:`bool`
             Whether the message should be sent using text-to-speech.
-        view: :class:`disnake.ui.View`
-            The view to send with the message. This cannot be mixed with ``components``.
         components: |components_type|
-            A list of components to send with the message. This cannot be mixed with ``view``.
+            A list of components to send with the message.
 
             .. versionadded:: 2.4
 
@@ -794,17 +740,6 @@ class Interaction(Generic[ClientT]):
             they will override the corresponding setting of this ``flags`` parameter.
 
             .. versionadded:: 2.9
-
-        delete_after: :class:`float`
-            If provided, the number of seconds to wait in the background
-            before deleting the message we just sent. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`expires_at`/:attr:`is_expired`).
-
-            .. versionchanged:: 2.7
-                Added support for ephemeral responses.
 
         poll: :class:`Poll`
             The poll to send with the message.
@@ -836,7 +771,6 @@ class Interaction(Generic[ClientT]):
                 embeds=embeds,
                 file=file,
                 files=files,
-                view=view,
                 components=components,
                 tts=tts,
                 ephemeral=ephemeral,
@@ -844,7 +778,6 @@ class Interaction(Generic[ClientT]):
                 flags=flags,
                 poll=poll,
                 allowed_mentions=allowed_mentions,
-                delete_after=delete_after,
             )
             return callback_response.resource
         else:
@@ -854,7 +787,6 @@ class Interaction(Generic[ClientT]):
                 embeds=embeds,
                 file=file,
                 files=files,
-                view=view,
                 components=components,
                 tts=tts,
                 ephemeral=ephemeral,
@@ -862,7 +794,6 @@ class Interaction(Generic[ClientT]):
                 flags=flags,
                 poll=poll,
                 allowed_mentions=allowed_mentions,
-                delete_after=delete_after,
                 # this is already implicitly true for interactions, but specified here for typing purposes
                 wait=True,
             )
@@ -1070,13 +1001,11 @@ class InteractionResponse:
         file: File = MISSING,
         files: list[File] = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
-        view: View = MISSING,
         components: MessageComponents = MISSING,
         tts: bool = False,
         ephemeral: bool = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        delete_after: float = MISSING,
         poll: Poll = MISSING,
     ) -> InteractionCallbackResponse[InteractionMessage]:
         r"""|coro|
@@ -1100,10 +1029,8 @@ class InteractionResponse:
             This cannot be mixed with the ``file`` parameter.
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message.
-        view: :class:`disnake.ui.View`
-            The view to send with the message. This cannot be mixed with ``components``.
         components: |components_type|
-            A list of components to send with the message. This cannot be mixed with ``view``.
+            A list of components to send with the message.
 
             .. versionadded:: 2.4
 
@@ -1118,16 +1045,6 @@ class InteractionResponse:
             Whether the message should only be visible to the user who started the interaction.
             If a view is sent with an ephemeral message and it has no timeout set then the timeout
             is set to 15 minutes.
-        delete_after: :class:`float`
-            If provided, the number of seconds to wait in the background
-            before deleting the message we just sent. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`Interaction.expires_at`/:attr:`~Interaction.is_expired`).
-
-            .. versionchanged:: 2.7
-                Added support for ephemeral responses.
 
         suppress_embeds: :class:`bool`
             Whether to suppress embeds for the message. This hides
@@ -1189,7 +1106,6 @@ class InteractionResponse:
             files=files,
             embed=embed,
             embeds=embeds,
-            view=view,
             components=components,
             ephemeral=ephemeral,
             suppress_embeds=suppress_embeds,
@@ -1217,16 +1133,6 @@ class InteractionResponse:
             callback_data, parent=self._parent
         )
         self._parent._update_last_response(response)
-
-        if view is not MISSING:
-            if ephemeral and view.timeout is None:
-                view.timeout = 15 * 60.0
-
-            parent._state.store_view(view, response.message_id)
-
-        if delete_after is not MISSING:
-            await parent.delete_original_response(delay=delete_after)
-
         return response
 
     async def edit_message(
@@ -1238,11 +1144,9 @@ class InteractionResponse:
         file: File = MISSING,
         files: list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
-        view: View | None = MISSING,
         components: MessageComponents | None = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
-        delete_after: float | None = None,
     ) -> InteractionCallbackResponse[InteractionMessage]:
         r"""|coro|
 
@@ -1294,11 +1198,8 @@ class InteractionResponse:
             .. versionchanged:: 2.5
                 Supports passing :data:`None` to clear attachments.
 
-        view: :class:`~disnake.ui.View` | :data:`None`
-            The updated view to update this message with. This cannot be mixed with ``components``.
-            If :data:`None` is passed then the view is removed.
         components: |components_type| | :data:`None`
-            A list of components to update this message with. This cannot be mixed with ``view``.
+            A list of components to update this message with.
             If :data:`None` is passed then the components are removed.
 
             .. versionadded:: 2.4
@@ -1318,16 +1219,6 @@ class InteractionResponse:
 
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message.
-
-        delete_after: :class:`float` | :data:`None`
-            If provided, the number of seconds to wait in the background
-            before deleting the message we just edited. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`Interaction.expires_at`/:attr:`~Interaction.is_expired`).
-
-            .. versionadded:: 2.10
 
         Raises
         ------
@@ -1378,16 +1269,12 @@ class InteractionResponse:
             files=files,
             embed=embed,
             embeds=embeds,
-            view=view,
             components=components,
             flags=flags,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=base_allowed_mentions,
             previous_flags=message.flags.value,
         ) as params:
-            if view is not MISSING:
-                parent._state.prevent_view_updates_for(message.id)
-
             callback_data = await adapter.create_interaction_response(
                 parent.id,
                 parent.token,
@@ -1402,13 +1289,6 @@ class InteractionResponse:
             callback_data, parent=self._parent
         )
         self._parent._update_last_response(response)
-
-        if view and not view.is_finished():
-            parent._state.store_view(view, message.id)
-
-        if delete_after is not None:
-            await parent.delete_original_response(delay=delete_after)
-
         return response
 
     async def autocomplete(self, *, choices: Choices) -> InteractionCallbackResponse[None]:
@@ -1761,9 +1641,7 @@ class InteractionMessage(Message):
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
         allowed_mentions: AllowedMentions | None = ...,
-        view: View | None = ...,
         components: MessageComponents | None = ...,
-        delete_after: float | None = ...,
     ) -> InteractionMessage: ...
 
     @overload
@@ -1777,9 +1655,7 @@ class InteractionMessage(Message):
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
         allowed_mentions: AllowedMentions | None = ...,
-        view: View | None = ...,
         components: MessageComponents | None = ...,
-        delete_after: float | None = ...,
     ) -> InteractionMessage: ...
 
     @overload
@@ -1793,9 +1669,7 @@ class InteractionMessage(Message):
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
         allowed_mentions: AllowedMentions | None = ...,
-        view: View | None = ...,
         components: MessageComponents | None = ...,
-        delete_after: float | None = ...,
     ) -> InteractionMessage: ...
 
     @overload
@@ -1809,9 +1683,7 @@ class InteractionMessage(Message):
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
         allowed_mentions: AllowedMentions | None = ...,
-        view: View | None = ...,
         components: MessageComponents | None = ...,
-        delete_after: float | None = ...,
     ) -> InteractionMessage: ...
 
     async def edit(
@@ -1826,9 +1698,7 @@ class InteractionMessage(Message):
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = MISSING,
-        view: View | None = MISSING,
         components: MessageComponents | None = MISSING,
-        delete_after: float | None = None,
     ) -> Message:
         r"""|coro|
 
@@ -1870,11 +1740,8 @@ class InteractionMessage(Message):
             .. versionchanged:: 2.5
                 Supports passing :data:`None` to clear attachments.
 
-        view: :class:`~disnake.ui.View` | :data:`None`
-            The updated view to update this message with. This cannot be mixed with ``components``.
-            If :data:`None` is passed then the view is removed.
         components: |components_type| | :data:`None`
-            A list of components to update this message with. This cannot be mixed with ``view``.
+            A list of components to update this message with.
             If :data:`None` is passed then the components are removed.
 
             .. versionadded:: 2.4
@@ -1906,15 +1773,6 @@ class InteractionMessage(Message):
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message.
             See :meth:`.abc.Messageable.send` for more information.
-        delete_after: :class:`float` | :data:`None`
-            If provided, the number of seconds to wait in the background
-            before deleting the message we just edited. If the deletion fails,
-            then it is silently ignored.
-
-            Can be up to 15 minutes after the interaction was created
-            (see also :attr:`Interaction.expires_at`/:attr:`~Interaction.is_expired`).
-
-            .. versionadded:: 2.10
 
         Raises
         ------
@@ -1947,9 +1805,7 @@ class InteractionMessage(Message):
                 suppress_embeds=suppress_embeds,
                 flags=flags,
                 allowed_mentions=allowed_mentions,
-                view=view,
                 components=components,
-                delete_after=delete_after,
                 **params,
             )
 
@@ -1963,21 +1819,13 @@ class InteractionMessage(Message):
             suppress_embeds=suppress_embeds,
             flags=flags,
             allowed_mentions=allowed_mentions,
-            view=view,
             components=components,
-            delete_after=delete_after,
         )
 
-    async def delete(self, *, delay: float | None = None) -> None:
+    async def delete(self) -> None:
         """|coro|
 
         Deletes the message.
-
-        Parameters
-        ----------
-        delay: :class:`float` | :data:`None`
-            If provided, the number of seconds to wait before deleting the message.
-            The waiting is done in the background and deletion failures are ignored.
 
         Raises
         ------
@@ -1989,18 +1837,7 @@ class InteractionMessage(Message):
             Deleting the message failed.
         """
         if self._state._interaction.is_expired():
-            await super().delete(delay=delay)
-            return
-        if delay is not None:
-
-            async def inner_call(delay: float = delay) -> None:
-                await asyncio.sleep(delay)
-                try:
-                    await self._state._interaction.delete_original_response()
-                except HTTPException:
-                    pass
-
-            asyncio.create_task(inner_call())
+            await super().delete()
         else:
             await self._state._interaction.delete_original_response()
 
