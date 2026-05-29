@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from disnake.permissions import Permissions
 
     from ._types import AppCheck, CoroFunc
-    from .base_core import CogT, CommandCallback, InteractionCommandCallback, _AppCommandArgs
+    from .base_core import CommandCallback, InteractionCommandCallback, _AppCommandArgs
 
     P = ParamSpec("P")
 
@@ -828,7 +828,6 @@ class InteractionBotBase(CommonBotBase):
 
         return decorator
 
-    @overload
     def user_command(
         self,
         *,
@@ -840,43 +839,7 @@ class InteractionBotBase(CommonBotBase):
         guild_ids: Sequence[int] | None = None,
         auto_sync: bool | None = None,
         **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[CogT, UserCommandInteraction, P]], InvokableUserCommand
-    ]: ...
-
-    @overload
-    @utils.deprecated("`dm_permission` is deprecated. Use `contexts` instead.")
-    def user_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[CogT, UserCommandInteraction, P]], InvokableUserCommand
-    ]: ...
-
-    def user_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[CogT, UserCommandInteraction, P]], InvokableUserCommand
-    ]:
+    ) -> Callable[[InteractionCommandCallback[UserCommandInteraction, P]], InvokableUserCommand]:
         r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.user_command` and adds it to
         the internal command list.
 
@@ -887,14 +850,6 @@ class InteractionBotBase(CommonBotBase):
 
             .. versionchanged:: 2.5
                 Added support for localizations.
-
-        dm_permission: :class:`bool`
-            Whether this command can be used in DMs.
-            Defaults to ``True``.
-
-            .. deprecated:: 2.10
-                Use ``contexts`` instead.
-                This is equivalent to the :attr:`.InteractionContextTypes.bot_dm` flag.
 
         default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
             The default required permissions for this command.
@@ -947,11 +902,10 @@ class InteractionBotBase(CommonBotBase):
         """
 
         def decorator(
-            func: InteractionCommandCallback[CogT, UserCommandInteraction, P],
+            func: InteractionCommandCallback[UserCommandInteraction, P],
         ) -> InvokableUserCommand:
-            result = user_command(  # pyright: ignore[reportDeprecated]
+            result = user_command(
                 name=name,
-                dm_permission=dm_permission,
                 default_member_permissions=default_member_permissions,
                 nsfw=nsfw,
                 install_types=install_types,
@@ -965,7 +919,6 @@ class InteractionBotBase(CommonBotBase):
 
         return decorator
 
-    @overload
     def message_command(
         self,
         *,
@@ -978,41 +931,7 @@ class InteractionBotBase(CommonBotBase):
         auto_sync: bool | None = None,
         **kwargs: Unpack[_AppCommandArgs],
     ) -> Callable[
-        [InteractionCommandCallback[CogT, MessageCommandInteraction, P]], InvokableMessageCommand
-    ]: ...
-
-    @overload
-    @utils.deprecated("`dm_permission` is deprecated. Use `contexts` instead.")
-    def message_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[CogT, MessageCommandInteraction, P]], InvokableMessageCommand
-    ]: ...
-
-    def message_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        dm_permission: bool | None = None,  # deprecated
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[CogT, MessageCommandInteraction, P]], InvokableMessageCommand
+        [InteractionCommandCallback[MessageCommandInteraction, P]], InvokableMessageCommand
     ]:
         r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.message_command` and adds it to
         the internal command list.
@@ -1024,14 +943,6 @@ class InteractionBotBase(CommonBotBase):
 
             .. versionchanged:: 2.5
                 Added support for localizations.
-
-        dm_permission: :class:`bool`
-            Whether this command can be used in DMs.
-            Defaults to ``True``.
-
-            .. deprecated:: 2.10
-                Use ``contexts`` instead.
-                This is equivalent to the :attr:`.InteractionContextTypes.bot_dm` flag.
 
         default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
             The default required permissions for this command.
@@ -1084,11 +995,10 @@ class InteractionBotBase(CommonBotBase):
         """
 
         def decorator(
-            func: InteractionCommandCallback[CogT, MessageCommandInteraction, P],
+            func: InteractionCommandCallback[MessageCommandInteraction, P],
         ) -> InvokableMessageCommand:
-            result = message_command(  # pyright: ignore[reportDeprecated]
+            result = message_command(
                 name=name,
-                dm_permission=dm_permission,
                 default_member_permissions=default_member_permissions,
                 nsfw=nsfw,
                 install_types=install_types,
@@ -1314,10 +1224,6 @@ class InteractionBotBase(CommonBotBase):
         if command and command.has_error_handler():
             return
 
-        cog = command.cog
-        if cog and cog.has_slash_error_handler():
-            return
-
         print(f"Ignoring exception in slash command {command.name!r}:", file=sys.stderr)
         traceback.print_exception(
             type(exception), exception, exception.__traceback__, file=sys.stderr
@@ -1335,9 +1241,6 @@ class InteractionBotBase(CommonBotBase):
         command = interaction.application_command
         if command and command.has_error_handler():
             return
-        cog = command.cog
-        if cog and cog.has_user_error_handler():
-            return
         print(f"Ignoring exception in user command {command.name!r}:", file=sys.stderr)
         traceback.print_exception(
             type(exception), exception, exception.__traceback__, file=sys.stderr
@@ -1354,9 +1257,6 @@ class InteractionBotBase(CommonBotBase):
             return
         command = interaction.application_command
         if command and command.has_error_handler():
-            return
-        cog = command.cog
-        if cog and cog.has_message_error_handler():
             return
         print(f"Ignoring exception in message command {command.name!r}:", file=sys.stderr)
         traceback.print_exception(

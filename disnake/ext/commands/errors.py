@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from disnake.enums import ApplicationCommandType
+from disnake import ApplicationCommandType
 from disnake.errors import ClientException, DiscordException
 from disnake.utils import humanize_list
 
@@ -19,9 +19,7 @@ if TYPE_CHECKING:
 
     from ._types import Coro
     from .base_core import AppCmdIndex
-    from .context import AnyContext
     from .cooldowns import BucketType, Cooldown
-    from .flag_converter import Flag
 
 
 __all__ = (
@@ -82,11 +80,6 @@ __all__ = (
     "ExtensionNotFound",
     "CommandRegistrationError",
     "ApplicationCommandRegistrationError",
-    "FlagError",
-    "BadFlagArgument",
-    "MissingFlagArgument",
-    "TooManyFlags",
-    "MissingRequiredFlag",
 )
 
 
@@ -214,9 +207,9 @@ class CheckAnyFailure(CheckFailure):
     """
 
     def __init__(
-        self, checks: list[Callable[[AnyContext], Coro[bool]]], errors: list[CheckFailure]
+        self, checks: list[Callable[[object], Coro[bool]]], errors: list[CheckFailure]
     ) -> None:
-        self.checks: list[Callable[[AnyContext], Coro[bool]]] = checks
+        self.checks: list[Callable[[object], Coro[bool]]] = checks
         self.errors: list[CheckFailure] = errors
         super().__init__("You do not have permission to run this command.")
 
@@ -1132,96 +1125,3 @@ class ApplicationCommandRegistrationError(CommandRegistrationError):
         self.alias_conflict: bool = False
         # this bypasses CommandRegistrationError.__init__
         super(CommandRegistrationError, self).__init__(msg)
-
-
-class FlagError(BadArgument):
-    """The base exception type for all flag parsing related errors.
-
-    This inherits from :exc:`BadArgument`.
-
-    .. versionadded:: 2.0
-    """
-
-    pass
-
-
-class TooManyFlags(FlagError):
-    r"""An exception raised when a flag has received too many values.
-
-    This inherits from :exc:`FlagError`.
-
-    .. versionadded:: 2.0
-
-    Attributes
-    ----------
-    flag: :class:`.Flag`
-        The flag that received too many values.
-    values: :class:`list`\[:class:`str`]
-        The values that were passed.
-    """
-
-    def __init__(self, flag: Flag, values: list[str]) -> None:
-        self.flag: Flag = flag
-        self.values: list[str] = values
-        super().__init__(
-            f"Too many flag values, expected {flag.max_args} but received {len(values)}."
-        )
-
-
-class BadFlagArgument(FlagError):
-    """An exception raised when a flag failed to convert a value.
-
-    This inherits from :exc:`FlagError`
-
-    .. versionadded:: 2.0
-
-    Attributes
-    ----------
-    flag: :class:`.Flag`
-        The flag that failed to convert.
-    """
-
-    def __init__(self, flag: Flag) -> None:
-        self.flag: Flag = flag
-        try:
-            name = flag.annotation.__name__
-        except AttributeError:
-            name = flag.annotation.__class__.__name__
-
-        super().__init__(f"Could not convert to {name!r} for flag {flag.name!r}")
-
-
-class MissingRequiredFlag(FlagError):
-    """An exception raised when a required flag was not given.
-
-    This inherits from :exc:`FlagError`
-
-    .. versionadded:: 2.0
-
-    Attributes
-    ----------
-    flag: :class:`.Flag`
-        The required flag that was not found.
-    """
-
-    def __init__(self, flag: Flag) -> None:
-        self.flag: Flag = flag
-        super().__init__(f"Flag {flag.name!r} is required and missing")
-
-
-class MissingFlagArgument(FlagError):
-    """An exception raised when a flag did not get a value.
-
-    This inherits from :exc:`FlagError`
-
-    .. versionadded:: 2.0
-
-    Attributes
-    ----------
-    flag: :class:`.Flag`
-        The flag that did not get a value.
-    """
-
-    def __init__(self, flag: Flag) -> None:
-        self.flag: Flag = flag
-        super().__init__(f"Flag {flag.name!r} does not have an argument")

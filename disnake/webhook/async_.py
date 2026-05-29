@@ -61,7 +61,6 @@ if TYPE_CHECKING:
     from ..message import Attachment, MessageReference, PartialMessage, SharedClientTheme
     from ..poll import Poll
     from ..state import ConnectionState
-    from ..sticker import GuildSticker, StandardSticker, StickerItem
     from ..types.embed import Embed as EmbedPayload
     from ..types.interactions import (
         InteractionCallbackResponse as InteractionCallbackResponsePayload,
@@ -526,7 +525,6 @@ def handle_message_parameters_dict(
     embeds: list[Embed] = MISSING,
     view: View | None = MISSING,
     components: MessageComponents | None = MISSING,
-    stickers: Sequence[GuildSticker | StandardSticker | StickerItem] = MISSING,
     poll: Poll = MISSING,
     shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
@@ -625,10 +623,10 @@ def handle_message_parameters_dict(
     if (
         flags
         and flags.is_components_v2
-        and (content or embeds or stickers or poll or shared_client_theme)
+        and (content or embeds or poll or shared_client_theme)
     ):
         msg = (
-            "Cannot use v2 components with content, embeds, stickers, poll, or shared_client_theme"
+            "Cannot use v2 components with content, embeds, poll, or shared_client_theme"
         )
         raise ValueError(msg)
 
@@ -665,9 +663,6 @@ def handle_message_parameters_dict(
 
     if attachments is not MISSING:
         payload["attachments"] = [] if attachments is None else [a.to_dict() for a in attachments]
-
-    if stickers is not MISSING:
-        payload["sticker_ids"] = [s.id for s in stickers]
 
     if poll is not MISSING:
         payload["poll"] = poll._to_dict()
@@ -714,7 +709,6 @@ def handle_message_parameters(
     embeds: list[Embed] = MISSING,
     view: View | None = MISSING,
     components: MessageComponents | None = MISSING,
-    stickers: Sequence[GuildSticker | StandardSticker | StickerItem] = MISSING,
     poll: Poll = MISSING,
     shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
@@ -744,7 +738,6 @@ def handle_message_parameters(
         embeds=embeds,
         view=view,
         components=components,
-        stickers=stickers,
         poll=poll,
         shared_client_theme=shared_client_theme,
         reference=reference,
