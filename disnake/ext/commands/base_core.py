@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
 import functools
 import inspect
 from abc import ABC
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias, TypedDict, TypeVar, overload
 
-from disnake import utils
 from disnake.app_commands import ApplicationCommand
 from disnake.enums import ApplicationCommandType
 from disnake.flags import ApplicationInstallTypes, InteractionContextTypes
@@ -21,8 +19,7 @@ from disnake.utils import (
     async_all,
 )
 
-from .cooldowns import BucketType, CooldownMapping, MaxConcurrency
-from .errors import CheckFailure, CommandError, CommandInvokeError, CommandOnCooldown
+from .errors import CheckFailure, CommandError, CommandInvokeError
 
 if TYPE_CHECKING:
     from typing import Concatenate
@@ -49,8 +46,6 @@ if TYPE_CHECKING:
         guild_only: bool
         extras: dict[str, Any] | None
         checks: list[AppCheck]
-        cooldown: CooldownMapping[ApplicationCommandInteraction] | None
-        max_concurrency: MaxConcurrency | None
 
 
 __all__ = (
@@ -199,28 +194,6 @@ class InvokableApplicationCommand(ABC):
             checks = kwargs.get("checks", [])
 
         self.checks: list[AppCheck] = checks
-
-        try:
-            cooldown = func.__commands_cooldown__
-        except AttributeError:
-            cooldown = kwargs.get("cooldown")
-
-        # TODO: Figure out how cooldowns even work with interactions
-        if cooldown is None:
-            buckets = CooldownMapping(cooldown, BucketType.default)
-        elif isinstance(cooldown, CooldownMapping):
-            buckets = cooldown
-        else:
-            msg = "Cooldown must be a an instance of CooldownMapping or None."
-            raise TypeError(msg)
-        self._buckets: CooldownMapping[ApplicationCommandInteraction] = buckets
-
-        try:
-            max_concurrency = func.__commands_max_concurrency__
-        except AttributeError:
-            max_concurrency = kwargs.get("max_concurrency")
-        self._max_concurrency: MaxConcurrency | None = max_concurrency
-
         self.guild_ids: tuple[int, ...] | None = None
         self.auto_sync: bool = True
 
@@ -233,12 +206,6 @@ class InvokableApplicationCommand(ABC):
         other._after_invoke = self._after_invoke
         if self.checks != other.checks:
             other.checks = self.checks.copy()
-        if self._buckets.valid and not other._buckets.valid:
-            other._buckets = self._buckets.copy()
-        if self._max_concurrency != other._max_concurrency:
-            # _max_concurrency won't be None at this point
-            assert self._max_concurrency is not None
-            other._max_concurrency = self._max_concurrency.copy()
 
         if (
             # see https://github.com/DisnakeDev/disnake/pull/678#discussion_r938113624:
@@ -302,17 +269,6 @@ class InvokableApplicationCommand(ABC):
     def _apply_defaults(self, bot: InteractionBotBase) -> None:
         self.body._default_install_types = bot._default_install_types
         self.body._default_contexts = bot._default_contexts
-
-    @property
-    @utils.deprecated("Use `.contexts` instead.")
-    def dm_permission(self) -> bool:
-        """:class:`bool`: Whether this command can be used in DMs.
-
-        .. deprecated:: 2.10
-            Use :attr:`contexts` instead.
-            This is equivalent to the :attr:`disnake.InteractionContextTypes.bot_dm` flag.
-        """
-        return self.body._dm_permission is not False
 
     @property
     def default_member_permissions(self) -> Permissions | None:
@@ -396,88 +352,12 @@ class InvokableApplicationCommand(ABC):
         """
         return await self.callback(interaction, *args, **kwargs)
 
-    def _prepare_cooldowns(self, inter: ApplicationCommandInteraction) -> None:
-        if self._buckets.valid:
-            dt = inter.created_at
-            current = dt.replace(tzinfo=datetime.timezone.utc).timestamp()
-            bucket = self._buckets.get_bucket(inter, current)
-            if bucket is not None:  # pyright: ignore[reportUnnecessaryComparison]
-                retry_after = bucket.update_rate_limit(current)
-                if retry_after:
-                    raise CommandOnCooldown(bucket, retry_after, self._buckets.type)
-
     async def prepare(self, inter: ApplicationCommandInteraction) -> None:
         inter.application_command = self
 
         if not await self.can_run(inter):
             msg = f"The check functions for command {self.qualified_name!r} failed."
             raise CheckFailure(msg)
-
-        if self._max_concurrency is not None:
-            await self._max_concurrency.acquire(inter)
-
-        try:
-            self._prepare_cooldowns(inter)
-            await self.call_before_hooks(inter)
-        except Exception:
-            if self._max_concurrency is not None:
-                await self._max_concurrency.release(inter)
-            raise
-
-    def is_on_cooldown(self, inter: ApplicationCommandInteraction) -> bool:
-        """Checks whether the application command is currently on cooldown.
-
-        Parameters
-        ----------
-        inter: :class:`.ApplicationCommandInteraction`
-            The interaction with the application command currently being invoked.
-
-        Returns
-        -------
-        :class:`bool`
-            A boolean indicating if the application command is on cooldown.
-        """
-        if not self._buckets.valid:
-            return False
-
-        bucket = self._buckets.get_bucket(inter)
-        dt = inter.created_at
-        current = dt.replace(tzinfo=datetime.timezone.utc).timestamp()
-        return bucket.get_tokens(current) == 0
-
-    def reset_cooldown(self, inter: ApplicationCommandInteraction) -> None:
-        """Resets the cooldown on this application command.
-
-        Parameters
-        ----------
-        inter: :class:`.ApplicationCommandInteraction`
-            The interaction with this application command
-        """
-        if self._buckets.valid:
-            bucket = self._buckets.get_bucket(inter)
-            bucket.reset()
-
-    def get_cooldown_retry_after(self, inter: ApplicationCommandInteraction) -> float:
-        """Retrieves the amount of seconds before this application command can be tried again.
-
-        Parameters
-        ----------
-        inter: :class:`.ApplicationCommandInteraction`
-            The interaction with this application command.
-
-        Returns
-        -------
-        :class:`float`
-            The amount of time left on this command's cooldown in seconds.
-            If this is ``0.0`` then the command isn't on cooldown.
-        """
-        if self._buckets.valid:
-            bucket = self._buckets.get_bucket(inter)
-            dt = inter.created_at
-            current = dt.replace(tzinfo=datetime.timezone.utc).timestamp()
-            return bucket.get_retry_after(current)
-
-        return 0.0
 
     # This method isn't really usable in this class, but it's usable in subclasses.
     async def invoke(self, inter: ApplicationCommandInteraction, *args: Any, **kwargs: Any) -> None:
@@ -495,9 +375,6 @@ class InvokableApplicationCommand(ABC):
             inter.command_failed = True
             raise CommandInvokeError(exc) from exc
         finally:
-            if self._max_concurrency is not None:
-                await self._max_concurrency.release(inter)
-
             await self.call_after_hooks(inter)
 
     def error(self, coro: ErrorT) -> ErrorT:
@@ -872,9 +749,6 @@ def contexts(
                 raise TypeError(msg)
             # special case - don't overwrite if `_guild_only` was set, since that takes priority
             if not func._guild_only:
-                if func.body._dm_permission is not None:
-                    msg = "Cannot use both `dm_permission` and `contexts` at the same time"
-                    raise ValueError(msg)
                 if func.body.contexts is not None:
                     msg = "Cannot set `contexts` in both parameter and decorator"
                     raise ValueError(msg)

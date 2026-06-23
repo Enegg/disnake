@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Literal, TypeAlias, Union
 import yarl
 
 from . import utils
-from .errors import DiscordException
 from .file import File
+from .utils import MISSING
 
 __all__ = ("Asset",)
 
@@ -30,14 +30,8 @@ VALID_STATIC_FORMATS = frozenset({"jpeg", "jpg", "webp", "png"})
 VALID_ASSET_FORMATS = VALID_STATIC_FORMATS | {"gif"}
 
 
-MISSING = utils.MISSING
-
-
 class AssetMixin:
     url: str
-    _state: AnyState | None
-
-    __slots__: tuple[str, ...] = ("_state",)
 
     async def read(self) -> bytes:
         """|coro|
@@ -58,9 +52,7 @@ class AssetMixin:
         :class:`bytes`
             The content of the asset.
         """
-        if self._state is None:
-            msg = "Invalid state (no ConnectionState provided)"
-            raise DiscordException(msg)
+        raise NotImplementedError
 
         return await self._state.http.get_from_cdn(self.url)
 
@@ -191,7 +183,7 @@ class Asset(AssetMixin):
             Returns the hash of the asset.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "_url",
         "_animated",
         "_key",
@@ -202,8 +194,7 @@ class Asset(AssetMixin):
     # only used in special cases where Discord doesn't provide an asset on the CDN url
     BASE_MEDIA = "https://media.discordapp.net"
 
-    def __init__(self, state: AnyState, *, url: str, key: str, animated: bool = False) -> None:
-        self._state: AnyState = state
+    def __init__(self, *, url: str, key: str, animated: bool = False) -> None:
         self._url: str = url
         self._animated: bool = animated
         self._key: str = key
@@ -211,7 +202,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_default_avatar(cls, state: AnyState, index: int) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/embed/avatars/{index}.png",
             key=str(index),
             animated=False,
@@ -222,7 +212,6 @@ class Asset(AssetMixin):
         animated = avatar.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/avatars/{user_id}/{avatar}.{format}?size=1024",
             key=avatar,
             animated=animated,
@@ -235,7 +224,6 @@ class Asset(AssetMixin):
         animated = avatar.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/guilds/{guild_id}/users/{member_id}/avatars/{avatar}.{format}?size=1024",
             key=avatar,
             animated=animated,
@@ -248,7 +236,6 @@ class Asset(AssetMixin):
         animated = banner.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/guilds/{guild_id}/users/{member_id}/banners/{banner}.{format}?size=1024",
             key=banner,
             animated=animated,
@@ -257,7 +244,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_icon(cls, state: AnyState, object_id: int, icon_hash: str, path: str) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/{path}-icons/{object_id}/{icon_hash}.png?size=1024",
             key=icon_hash,
             animated=False,
@@ -266,7 +252,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_cover_image(cls, state: AnyState, object_id: int, cover_image_hash: str) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/app-assets/{object_id}/store/{cover_image_hash}.png?size=1024",
             key=cover_image_hash,
             animated=False,
@@ -275,7 +260,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_guild_image(cls, state: AnyState, guild_id: int, image: str, path: str) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/{path}/{guild_id}/{image}.png?size=1024",
             key=image,
             animated=False,
@@ -286,7 +270,6 @@ class Asset(AssetMixin):
         animated = icon_hash.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/icons/{guild_id}/{icon_hash}.{format}?size=1024",
             key=icon_hash,
             animated=animated,
@@ -295,7 +278,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_sticker_banner(cls, state: AnyState, banner: int) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/app-assets/710982414301790216/store/{banner}.png",
             key=str(banner),
             animated=False,
@@ -306,7 +288,6 @@ class Asset(AssetMixin):
         animated = banner_hash.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/banners/{id}/{banner_hash}.{format}?size=1024",
             key=banner_hash,
             animated=animated,
@@ -317,7 +298,6 @@ class Asset(AssetMixin):
         animated = icon_hash.startswith("a_")
         format = "gif" if animated else "png"
         return cls(
-            state,
             url=f"{cls.BASE}/role-icons/{role_id}/{icon_hash}.{format}?size=1024",
             key=icon_hash,
             animated=animated,
@@ -328,7 +308,6 @@ class Asset(AssetMixin):
         cls, state: AnyState, event_id: int, image_hash: str
     ) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/guild-events/{event_id}/{image_hash}.png?size=2048",
             key=image_hash,
             animated=False,
@@ -338,7 +317,6 @@ class Asset(AssetMixin):
     def _from_avatar_decoration(cls, state: AnyState, avatar_decoration_asset: str) -> Self:
         animated = avatar_decoration_asset.startswith("a_")
         return cls(
-            state,
             url=f"{cls.BASE}/avatar-decoration-presets/{avatar_decoration_asset}.png?size=1024",
             key=avatar_decoration_asset,
             animated=animated,
@@ -348,7 +326,6 @@ class Asset(AssetMixin):
     def _from_nameplate(cls, state: AnyState, nameplate_asset: str, animated: bool = True) -> Self:
         suffix = "asset.webm" if animated else "static.png"
         return cls(
-            state,
             # nameplate_asset already includes an ending /
             url=f"{cls.BASE}/assets/collectibles/{nameplate_asset}{suffix}",
             key=nameplate_asset,
@@ -358,7 +335,6 @@ class Asset(AssetMixin):
     @classmethod
     def _from_guild_tag_badge(cls, state: AnyState, primary_guild_id: int, badge_hash: str) -> Self:
         return cls(
-            state,
             url=f"{cls.BASE}/guild-tag-badges/{primary_guild_id}/{badge_hash}.png?size=16",
             key=badge_hash,
             animated=False,
@@ -459,7 +435,7 @@ class Asset(AssetMixin):
             url = url.with_query(url.raw_query_string)
 
         url_str = str(url)
-        return Asset(state=self._state, url=url_str, key=self._key, animated=self._animated)
+        return Asset(url=url_str, key=self._key, animated=self._animated)
 
     def with_size(self, size: int, /) -> Asset:
         """Returns a new asset with the specified size.
@@ -487,7 +463,7 @@ class Asset(AssetMixin):
             raise ValueError(msg)
 
         url = str(yarl.URL(self._url).with_query(size=size))
-        return Asset(state=self._state, url=url, key=self._key, animated=self._animated)
+        return Asset(url=url, key=self._key, animated=self._animated)
 
     def with_format(self, format: ValidAssetFormatTypes, /) -> Asset:
         """Returns a new asset with the specified format.
@@ -522,7 +498,7 @@ class Asset(AssetMixin):
         url = yarl.URL(self._url)
         path, _ = os.path.splitext(url.path)
         url_str = str(url.with_path(f"{path}.{format}").with_query(url.raw_query_string))
-        return Asset(state=self._state, url=url_str, key=self._key, animated=self._animated)
+        return Asset(url=url_str, key=self._key, animated=self._animated)
 
     def with_static_format(self, format: ValidStaticFormatTypes, /) -> Asset:
         """Returns a new asset with the specified static format.

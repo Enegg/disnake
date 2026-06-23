@@ -169,9 +169,6 @@ class BaseFlags:
             return self.__class__ is other._parent and self.value == other.flag
         return False
 
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
     def __and__(self, other: Self) -> Self:
         if not isinstance(other, self.__class__):
             msg = f"unsupported operand type(s) for &: '{self.__class__.__name__}' and '{other.__class__.__name__}'"

@@ -24,6 +24,7 @@ from . import utils
 from .custom_warnings import LocalizationWarning
 from .enums import Locale
 from .errors import LocalizationKeyError
+from .utils import MISSING
 
 if TYPE_CHECKING:
     LocalizedRequired: TypeAlias = "str | Localized[str]"
@@ -32,13 +33,10 @@ if TYPE_CHECKING:
 
 __all__ = (
     "Localized",
-    "Localised",
     "LocalizationValue",
     "LocalizationProtocol",
     "LocalizationStore",
 )
-
-MISSING = utils.MISSING
 
 _log = logging.getLogger(__name__)
 
@@ -62,8 +60,6 @@ class Localized(Generic[StringT]):
     r"""A container type used for localized parameters.
 
     Exactly one of ``key`` or ``data`` must be provided.
-
-    There is an alias for this called ``Localised``.
 
     .. versionadded:: 2.5
 
@@ -150,9 +146,6 @@ class Localized(Generic[StringT]):
 
         # this is safe, see above
         return self
-
-
-Localised = Localized
 
 
 class LocalizationValue:

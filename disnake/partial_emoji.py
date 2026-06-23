@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from typing_extensions import Self
 
     from .emoji import Emoji
-    from .state import ConnectionState
     from .types.activity import ActivityEmoji as ActivityEmojiPayload
     from .types.emoji import Emoji as EmojiPayload, PartialEmoji as PartialEmojiPayload
 
@@ -74,14 +73,14 @@ class PartialEmoji(_EmojiTag, AssetMixin):
         r"<?(?P<animated>a)?:?(?P<name>[A-Za-z0-9\_]+):(?P<id>[0-9]{17,19})>?"
     )
 
-    if TYPE_CHECKING:
-        id: int | None
+    name: str
+    animated: bool
+    id: int | None
 
     def __init__(self, *, name: str, animated: bool = False, id: int | None = None) -> None:
         self.animated = animated
         self.name = name
         self.id = id
-        self._state = None
 
     @classmethod
     def from_dict(cls, data: PartialEmojiPayload | ActivityEmojiPayload | dict[str, Any]) -> Self:
@@ -138,19 +137,6 @@ class PartialEmoji(_EmojiTag, AssetMixin):
     def _to_partial(self) -> PartialEmoji:
         return self
 
-    @classmethod
-    def with_state(
-        cls,
-        state: ConnectionState,
-        *,
-        name: str,
-        animated: bool = False,
-        id: int | None = None,
-    ) -> Self:
-        self = cls(name=name, animated=animated, id=id)
-        self._state = state
-        return self
-
     def __str__(self) -> str:
         if self.id is None:
             return self.name
@@ -170,9 +156,6 @@ class PartialEmoji(_EmojiTag, AssetMixin):
         if isinstance(other, _EmojiTag):
             return self.id == other.id
         return False
-
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
 
     def __hash__(self) -> int:
         return hash((self.id, self.name))

@@ -5,12 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from ..components import VALID_ACTION_ROW_MESSAGE_COMPONENT_TYPES, ActionRowMessageComponent
 from ..enums import ComponentType, try_enum
 from ..message import Message
-from ..ui.action_row import walk_components
 from ..utils import cached_slot_property
-from .base import ClientT, Interaction, InteractionDataResolved
+from .base import Interaction, InteractionDataResolved
 
 __all__ = (
     "MessageInteraction",
@@ -29,7 +27,7 @@ if TYPE_CHECKING:
     from ..user import User
 
 
-class MessageInteraction(Interaction[ClientT]):
+class MessageInteraction(Interaction):
     r"""Represents an interaction with a message component.
 
     Current examples are buttons and dropdowns.
@@ -176,20 +174,6 @@ class MessageInteraction(Interaction[ClientT]):
             values.append(value)
         return values
 
-    @cached_slot_property("_cs_component")
-    def component(self) -> ActionRowMessageComponent:
-        """:class:`Button` | :class:`BaseSelectMenu`: The component the user interacted with."""
-        # FIXME(3.0?): introduce common base type for components with `custom_id`
-        for component in walk_components(self.message.components):
-            if (
-                isinstance(component, VALID_ACTION_ROW_MESSAGE_COMPONENT_TYPES)
-                and component.custom_id == self.data.custom_id
-            ):
-                return component
-
-        msg = "MessageInteraction is malformed - no component found"
-        raise Exception(msg)  # noqa: TRY002
-
 
 class MessageInteractionData(dict[str, Any]):
     r"""Represents the data of an interaction with a message component.
@@ -217,7 +201,7 @@ class MessageInteractionData(dict[str, Any]):
         self,
         *,
         data: MessageComponentInteractionDataPayload,
-        parent: MessageInteraction[ClientT],
+        parent: MessageInteraction,
     ) -> None:
         super().__init__(data)
         self.custom_id: str = data["custom_id"]

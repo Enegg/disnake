@@ -7,33 +7,28 @@ import os
 import sys
 import traceback
 from collections.abc import Callable
-from functools import partial
-from typing import TYPE_CHECKING, TypeAlias, TypeVar, cast
+from typing import TYPE_CHECKING, TypeAlias, cast
 
 from ..enums import TextInputStyle
 from ..utils import MISSING
-from .action_row import ActionRow, normalize_components
+from .action_row import normalize_components
 from .item import ensure_ui_component
 from .label import Label
 from .text_input import TextInput
 
 if TYPE_CHECKING:
-    from ..client import Client
     from ..interactions.modal import ModalInteraction
-    from ..state import ConnectionState
     from ..types.components import (
         Modal as ModalPayload,
         ModalTopLevelComponent as ModalTopLevelComponentPayload,
     )
-    from ..ui._types import ModalComponents, ModalTopLevelComponent
+    from ..ui._types import ModalComponents, ModalRootComponent
 
     # backwards compatibility, `TextInput` internally gets wrapped in an action row (deprecated)
-    ModalTopLevelComponentInput: TypeAlias = ModalTopLevelComponent | TextInput
+    ModalTopLevelComponentInput: TypeAlias = ModalRootComponent
 
 
 __all__ = ("Modal",)
-
-ClientT = TypeVar("ClientT", bound="Client")
 
 
 class Modal:
@@ -99,10 +94,6 @@ class Modal:
         custom_id: str = MISSING,
         timeout: float = 600,
     ) -> None:
-        if timeout is None:  # pyright: ignore[reportUnnecessaryComparison]
-            msg = "Timeout may not be None"
-            raise ValueError(msg)
-
         items = normalize_components(components)
         if len(items) > 5:
             msg = "Maximum number of components exceeded."
@@ -110,7 +101,7 @@ class Modal:
 
         self.title: str = title
         self.custom_id: str = os.urandom(16).hex() if custom_id is MISSING else custom_id
-        self.components: list[ModalTopLevelComponent] = list(items)
+        self.components: list[ModalRootComponent] = list(items)
         self.timeout: float = timeout
 
         # function for the modal to remove itself from the store, if any
@@ -158,11 +149,6 @@ class Modal:
 
         for c in component:
             c = ensure_ui_component(c)
-
-            # backwards compatibility, action rows in modals are deprecated.
-            if isinstance(c, TextInput):
-                c = ActionRow(c)
-
             self.components.append(c)
 
     def add_text_input(
@@ -221,7 +207,7 @@ class Modal:
             )
         )
 
-    async def callback(self, interaction: ModalInteraction[ClientT], /) -> None:
+    async def callback(self, interaction: ModalInteraction, /) -> None:
         """|coro|
 
         The callback associated with this modal.
@@ -235,7 +221,7 @@ class Modal:
         """
         pass
 
-    async def on_error(self, error: Exception, interaction: ModalInteraction[ClientT]) -> None:
+    async def on_error(self, error: Exception, interaction: ModalInteraction) -> None:
         """|coro|
 
         A callback that is called when an error occurs.
@@ -318,31 +304,3 @@ class Modal:
         asyncio.create_task(
             self._scheduled_task(interaction), name=f"disnake-ui-modal-dispatch-{self.custom_id}"
         )
-
-
-class ModalStore:
-    def __init__(self, state: ConnectionState) -> None:
-        self._state = state
-        # (user_id, Modal.custom_id): Modal
-        self._modals: dict[tuple[int, str], Modal] = {}
-
-    def add_modal(self, user_id: int, modal: Modal) -> None:
-        key = (user_id, modal.custom_id)
-
-        # if another modal with the same user+custom_id already exists,
-        # stop its timeout to avoid overlaps/collisions
-        if (existing := self._modals.get(key)) is not None:
-            existing._stop_listening()
-
-        # start timeout, store modal
-        remove_callback = partial(self.remove_modal, user_id)
-        modal._start_listening(remove_callback)
-        self._modals[key] = modal
-
-    def remove_modal(self, user_id: int, modal: Modal) -> None:
-        self._modals.pop((user_id, modal.custom_id), None)
-
-    def dispatch(self, interaction: ModalInteraction) -> None:
-        key = (interaction.author.id, interaction.custom_id)
-        if (modal := self._modals.get(key)) is not None:
-            modal.dispatch(interaction)

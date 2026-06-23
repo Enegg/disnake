@@ -6,7 +6,6 @@ import datetime
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, overload
 
 from .asset import Asset
-from .colour import Colour
 from .enums import ActivityType, StatusDisplayType, try_enum
 from .partial_emoji import PartialEmoji
 
@@ -15,7 +14,6 @@ __all__ = (
     "Activity",
     "Streaming",
     "Game",
-    "Spotify",
     "CustomActivity",
 )
 
@@ -512,9 +510,6 @@ class Game(BaseActivity):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Game) and other.name == self.name
 
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
     def __hash__(self) -> int:
         return hash(self.name)
 
@@ -622,184 +617,8 @@ class Streaming(BaseActivity):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Streaming) and other.name == self.name and other.url == self.url
 
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
     def __hash__(self) -> int:
         return hash(self.name)
-
-
-class Spotify(_BaseActivity):
-    """Represents a Spotify listening activity from Discord.
-
-    .. collapse:: operations
-
-        .. describe:: x == y
-
-            Checks if two activities are equal.
-
-        .. describe:: x != y
-
-            Checks if two activities are not equal.
-
-        .. describe:: hash(x)
-
-            Returns the activity's hash.
-
-        .. describe:: str(x)
-
-            Returns the string 'Spotify'.
-    """
-
-    __slots__ = (
-        "_state",
-        "_details",
-        "_party",
-        "_sync_id",
-        "_session_id",
-    )
-
-    def __init__(
-        self,
-        *,
-        state: str | None = None,
-        details: str | None = None,
-        party: ActivityParty | None = None,
-        sync_id: str | None = None,
-        session_id: str | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(**kwargs)
-        self._state: str = state or ""
-        self._details: str = details or ""
-        self._party: ActivityParty = party or {}
-        self._sync_id: str = sync_id or ""
-        self._session_id: str | None = session_id
-
-    @property
-    def type(self) -> Literal[ActivityType.listening]:
-        """:class:`ActivityType`: Returns the activity's type. This is for compatibility with :class:`Activity`.
-
-        It always returns :attr:`ActivityType.listening`.
-        """
-        return ActivityType.listening
-
-    @property
-    def colour(self) -> Colour:
-        """:class:`Colour`: Returns the Spotify integration colour, as a :class:`Colour`.
-
-        There is an alias for this named :attr:`color`
-        """
-        return Colour(0x1DB954)
-
-    @property
-    def color(self) -> Colour:
-        """:class:`Colour`: Returns the Spotify integration colour, as a :class:`Colour`.
-
-        There is an alias for this named :attr:`colour`
-        """
-        return self.colour
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "flags": 48,  # SYNC | PLAY
-            "name": "Spotify",
-            "assets": self.assets,
-            "party": self._party,
-            "sync_id": self._sync_id,
-            "session_id": self._session_id,
-            "timestamps": self._timestamps,
-            "details": self._details,
-            "state": self._state,
-        }
-
-    @property
-    def name(self) -> str:
-        """:class:`str`: The activity's name. This will always return "Spotify"."""
-        return "Spotify"
-
-    def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Spotify)
-            and other._session_id == self._session_id
-            and other._sync_id == self._sync_id
-            and other.start == self.start
-        )
-
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
-    def __hash__(self) -> int:
-        return hash(self._session_id)
-
-    def __str__(self) -> str:
-        return "Spotify"
-
-    def __repr__(self) -> str:
-        return f"<Spotify title={self.title!r} artist={self.artist!r} track_id={self.track_id!r}>"
-
-    @property
-    def title(self) -> str:
-        """:class:`str`: The title of the song being played."""
-        return self._details
-
-    @property
-    def artists(self) -> list[str]:
-        r""":class:`list`\[:class:`str`]: The artists of the song being played."""
-        return self._state.split("; ")
-
-    @property
-    def artist(self) -> str:
-        """:class:`str`: The artist of the song being played.
-
-        This does not attempt to split the artist information into
-        multiple artists. Useful if there's only a single artist.
-        """
-        return self._state
-
-    @property
-    def album(self) -> str:
-        """:class:`str`: The album that the song being played belongs to."""
-        return self.assets.get("large_text", "")
-
-    @property
-    def album_cover_url(self) -> str:
-        """:class:`str`: The album cover image URL from Spotify's CDN."""
-        large_image = self.assets.get("large_image", "")
-        if large_image[:8] != "spotify:":
-            return ""
-        album_image_id = large_image[8:]
-        return f"https://i.scdn.co/image/{album_image_id}"
-
-    @property
-    def track_id(self) -> str:
-        """:class:`str`: The track ID used by Spotify to identify this song."""
-        return self._sync_id
-
-    @property
-    def track_url(self) -> str:
-        """:class:`str`: The track URL to listen on Spotify.
-
-        .. versionadded:: 2.0
-        """
-        return f"https://open.spotify.com/track/{self.track_id}"
-
-    @property
-    def duration(self) -> datetime.timedelta | None:
-        """:class:`datetime.timedelta` | :data:`None`: The duration of the song being played, if applicable.
-
-        .. versionchanged:: 2.6
-            This attribute can now be :data:`None`.
-        """
-        start, end = self.start, self.end
-        if start and end:
-            return end - start
-        return None
-
-    @property
-    def party_id(self) -> str:
-        """:class:`str`: The party ID of the listening party."""
-        return self._party.get("id", "")
 
 
 class CustomActivity(BaseActivity):
@@ -900,9 +719,6 @@ class CustomActivity(BaseActivity):
             and other.emoji == self.emoji
         )
 
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
     def __hash__(self) -> int:
         return hash((self.name, str(self.emoji)))
 
@@ -918,7 +734,7 @@ class CustomActivity(BaseActivity):
         return f"<CustomActivity name={self.name!r} emoji={self.emoji!r}>"
 
 
-ActivityTypes: TypeAlias = Activity | Game | CustomActivity | Streaming | Spotify
+ActivityTypes: TypeAlias = Activity | Game | CustomActivity | Streaming
 
 
 @overload
@@ -950,12 +766,7 @@ def create_activity(
     elif game_type is ActivityType.streaming and "url" in data:
         # url won't be None here
         activity = Streaming(**data)  # pyright: ignore[reportArgumentType]
-    elif game_type is ActivityType.listening and "sync_id" in data and "session_id" in data:
-        activity = Spotify(**data)
     else:
         activity = Activity(**data)
-
-    if isinstance(activity, (Activity, CustomActivity)) and activity.emoji and state:
-        activity.emoji._state = state
 
     return activity

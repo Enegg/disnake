@@ -82,7 +82,7 @@ class Emoji(_EmojiTag, AssetMixin):
         or the bot user if created using :meth:`Client.create_application_emoji`.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "require_colons",
         "animated",
         "managed",
@@ -140,9 +140,6 @@ class Emoji(_EmojiTag, AssetMixin):
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _EmojiTag) and self.id == other.id
-
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
 
     def __hash__(self) -> int:
         return self.id >> 22

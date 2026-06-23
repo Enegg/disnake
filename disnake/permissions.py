@@ -214,10 +214,6 @@ class Permissions(BaseFlags):
 
     @_overload_with_permissions
     def __init__(self, permissions: int = 0, **kwargs: bool) -> None:
-        if not isinstance(permissions, int):
-            msg = f"Expected int parameter, received {permissions.__class__.__name__} instead."
-            raise TypeError(msg)
-
         self.value = permissions
         self._init_from_mapping(kwargs)
 

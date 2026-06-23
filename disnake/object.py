@@ -50,13 +50,7 @@ class Object(Hashable):
     """
 
     def __init__(self, id: SupportsIntCast) -> None:
-        try:
-            id = int(id)
-        except ValueError:
-            msg = f"id parameter must be convertible to int not {id.__class__!r}"
-            raise TypeError(msg) from None
-        else:
-            self.id = id
+        self.id = int(id)
 
     def __repr__(self) -> str:
         return f"<Object id={self.id!r}>"

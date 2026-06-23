@@ -347,15 +347,8 @@ class VocalGuildChannel(disnake.abc.GuildChannel, Hashable):
         guild: Guild,
         data: VoiceChannelPayload | StageChannelPayload,
     ) -> None:
-        self._state: ConnectionState = state
         self.id: int = int(data["id"])
         self._update(guild, data)
-
-    def _get_voice_client_key(self) -> tuple[int, str]:
-        return self.guild.id, "guild_id"
-
-    def _get_voice_state_pair(self) -> tuple[int, int]:
-        return self.guild.id, self.id
 
     def _update(self, guild: Guild, data: VoiceChannelPayload | StageChannelPayload) -> None:
         self.guild = guild
@@ -377,20 +370,6 @@ class VocalGuildChannel(disnake.abc.GuildChannel, Hashable):
     @property
     def _sorting_bucket(self) -> int:
         return ChannelType.voice.value
-
-    @property
-    def members(self) -> list[Member]:
-        r""":class:`list`\[:class:`Member`]: Returns all members that are currently inside this voice channel."""
-        if isinstance(self.guild, Object):
-            return []
-
-        ret: list[Member] = []
-        for user_id, state in self.guild._voice_states.items():
-            if state.channel and state.channel.id == self.id:
-                member = self.guild.get_member(user_id)
-                if member is not None:
-                    ret.append(member)
-        return ret
 
     @utils.copy_doc(disnake.abc.GuildChannel.permissions_for)
     def permissions_for(
@@ -720,51 +699,6 @@ class StageChannel(disnake.abc.Messageable, VocalGuildChannel):
         """
         return ChannelType.stage_voice
 
-    @property
-    def last_message(self) -> Message | None:
-        """Gets the last message in this channel from the cache.
-
-        The message might not be valid or point to an existing message.
-
-        .. admonition:: Reliable Fetching
-            :class: helpful
-
-            For a slightly more reliable method of fetching the
-            last message, consider using either :meth:`history`
-            or :meth:`fetch_message` with the :attr:`last_message_id`
-            attribute.
-
-        .. versionadded:: 2.9
-
-        Returns
-        -------
-        :class:`Message` | :data:`None`
-            The last message in this channel or :data:`None` if not found.
-        """
-        return self._state._get_message(self.last_message_id) if self.last_message_id else None
-
-    def get_partial_message(self, message_id: int, /) -> PartialMessage:
-        """Creates a :class:`PartialMessage` from the given message ID.
-
-        This is useful if you want to work with a message and only have its ID without
-        doing an unnecessary API call.
-
-        .. versionadded:: 2.9
-
-        Parameters
-        ----------
-        message_id: :class:`int`
-            The message ID to create a partial message for.
-
-        Returns
-        -------
-        :class:`PartialMessage`
-            The partial message object.
-        """
-        from .message import PartialMessage
-
-        return PartialMessage(channel=self, id=message_id)
-
 
 class CategoryChannel(disnake.abc.GuildChannel, Hashable):
     """Represents a Discord channel category.
@@ -823,7 +757,6 @@ class CategoryChannel(disnake.abc.GuildChannel, Hashable):
     def __init__(
         self, *, state: ConnectionState, guild: Guild, data: CategoryChannelPayload
     ) -> None:
-        self._state: ConnectionState = state
         self.id: int = int(data["id"])
         self._update(guild, data)
 
@@ -865,13 +798,6 @@ class CategoryChannel(disnake.abc.GuildChannel, Hashable):
 
         return base
 
-    def is_nsfw(self) -> bool:
-        """Whether the category is marked as NSFW.
-
-        :return type: :class:`bool`
-        """
-        return self.nsfw
-
     @property
     def channels(self) -> list[GuildChannelType]:
         r""":class:`list`\[:class:`abc.GuildChannel`]: Returns the channels that are under this category.
@@ -889,85 +815,6 @@ class CategoryChannel(disnake.abc.GuildChannel, Hashable):
 
         ret = [c for c in self.guild.channels if c.category_id == self.id]
         ret.sort(key=comparator)
-        return ret
-
-    @property
-    def text_channels(self) -> list[TextChannel]:
-        r""":class:`list`\[:class:`TextChannel`]: Returns the text channels that are under this category."""
-        if isinstance(self.guild, Object):
-            return []
-
-        ret = [
-            c
-            for c in self.guild.channels
-            if c.category_id == self.id and isinstance(c, TextChannel)
-        ]
-        ret.sort(key=lambda c: (c.position, c.id))
-        return ret
-
-    @property
-    def voice_channels(self) -> list[VoiceChannel]:
-        r""":class:`list`\[:class:`VoiceChannel`]: Returns the voice channels that are under this category."""
-        if isinstance(self.guild, Object):
-            return []
-
-        ret = [
-            c
-            for c in self.guild.channels
-            if c.category_id == self.id and isinstance(c, VoiceChannel)
-        ]
-        ret.sort(key=lambda c: (c.position, c.id))
-        return ret
-
-    @property
-    def stage_channels(self) -> list[StageChannel]:
-        r""":class:`list`\[:class:`StageChannel`]: Returns the stage channels that are under this category.
-
-        .. versionadded:: 1.7
-        """
-        if isinstance(self.guild, Object):
-            return []
-
-        ret = [
-            c
-            for c in self.guild.channels
-            if c.category_id == self.id and isinstance(c, StageChannel)
-        ]
-        ret.sort(key=lambda c: (c.position, c.id))
-        return ret
-
-    @property
-    def forum_channels(self) -> list[ForumChannel]:
-        r""":class:`list`\[:class:`ForumChannel`]: Returns the forum channels that are under this category.
-
-        .. versionadded:: 2.5
-        """
-        if isinstance(self.guild, Object):
-            return []
-
-        ret = [
-            c
-            for c in self.guild.channels
-            if c.category_id == self.id and isinstance(c, ForumChannel)
-        ]
-        ret.sort(key=lambda c: (c.position, c.id))
-        return ret
-
-    @property
-    def media_channels(self) -> list[MediaChannel]:
-        r""":class:`list`\[:class:`MediaChannel`]: Returns the media channels that are under this category.
-
-        .. versionadded:: 2.10
-        """
-        if isinstance(self.guild, Object):
-            return []
-
-        ret = [
-            c
-            for c in self.guild.channels
-            if c.category_id == self.id and isinstance(c, MediaChannel)
-        ]
-        ret.sort(key=lambda c: (c.position, c.id))
         return ret
 
 

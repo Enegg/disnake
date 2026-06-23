@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, SupportsIndex, cast, overload
+from typing import TYPE_CHECKING, Any, ClassVar, SupportsIndex, cast, overload
 
 from typing_extensions import TypeVar
 
 from ..components import (
     ActionRow as ActionRowComponent,
-    ActionRowChildComponent,
-    ActionRowMessageComponent as ActionRowMessageComponentRaw,
     Button as ButtonComponent,
     ChannelSelectMenu as ChannelSelectComponent,
     Checkbox as CheckboxComponent,
@@ -33,13 +31,12 @@ from ..components import (
     UserSelectMenu as UserSelectComponent,
 )
 from ..enums import ComponentType
-from ..utils import assert_never, copy_doc
 from ._types import (
-    ActionRowMessageComponent,
-    ComponentInput,
-    MessageTopLevelComponent,
-    MessageWithComponents,
-    NonActionRowChildT,
+    ActionRowChildComponent,
+    MessageComponents,
+    MessageRootComponent,
+    ModalComponents,
+    ModalRootComponent,
 )
 from .button import Button
 from .checkbox import Checkbox
@@ -47,7 +44,7 @@ from .checkbox_group import CheckboxGroup
 from .container import Container
 from .file import File
 from .file_upload import FileUpload
-from .item import UIComponent, WrappedComponent
+from .item import UIComponent
 from .label import Label
 from .media_gallery import MediaGallery
 from .radio_group import RadioGroup
@@ -59,8 +56,6 @@ from .text_input import TextInput
 from .thumbnail import Thumbnail
 
 if TYPE_CHECKING:
-    from typing import TypeAlias
-
     from typing_extensions import Self
 
     from ..types.components import (
@@ -68,17 +63,7 @@ if TYPE_CHECKING:
         MessageTopLevelComponent as MessageTopLevelComponentPayload,
     )
 
-__all__ = (
-    "ActionRow",
-    "Components",
-    "MessageUIComponent",
-    "walk_components",
-    "components_from_message",
-)
-
-# FIXME(3.0): legacy
-MessageUIComponent: TypeAlias = ActionRowMessageComponent
-Components: TypeAlias = ComponentInput[NoReturn]
+__all__ = ("ActionRow",)
 
 
 class ActionRow(UIComponent):
@@ -150,33 +135,24 @@ class ActionRow(UIComponent):
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = ("children", "_id")
 
-    def __init__(self, *components: ActionRowMessageComponent, id: int = 0) -> None:
-        self._id: int = id
-        self.children: list[ActionRowMessageComponent] = list(components)
+    children: list[ActionRowChildComponent]
+
+    def __init__(self, *components: ActionRowChildComponent, id: int = 0) -> None:
+        self.id: int = id
+        self.children = list(components)
 
     def __len__(self) -> int:
         return len(self.children)
-
-    # override id property of the base type; store the value in a separate attribute,
-    # since `ActionRow` lazily constructs `_underlying`, unlike most components
-    @property
-    @copy_doc(UIComponent.id)
-    def id(self) -> int:
-        return self._id
-
-    @id.setter
-    def id(self, value: int) -> None:
-        self._id = value
 
     @property
     def width(self) -> int:
         return sum(child.width for child in self.children)
 
     @property
-    def _underlying(self) -> ActionRowComponent[ActionRowChildComponent]:
+    def _underlying(self) -> ActionRowComponent:
         return ActionRowComponent._raw_construct(
             type=ComponentType.action_row,
-            id=self._id,
+            id=self.id,
             children=[comp._underlying for comp in self.children],
         )
 
@@ -189,7 +165,7 @@ class ActionRow(UIComponent):
     def from_component(cls, action_row: ActionRowComponent) -> Self:
         return cls(
             *cast(
-                "list[ActionRowMessageComponent]",
+                "list[ActionRowChildComponent]",
                 [_to_ui_component(c) for c in action_row.children],
             ),
             id=action_row.id,
@@ -199,78 +175,23 @@ class ActionRow(UIComponent):
         del self.children[index]
 
     @overload
-    def __getitem__(self, index: SupportsIndex) -> ActionRowMessageComponent: ...
+    def __getitem__(self, index: SupportsIndex) -> ActionRowChildComponent: ...
 
     @overload
-    def __getitem__(
-        self, index: slice[SupportsIndex | None]
-    ) -> list[ActionRowMessageComponent]: ...
+    def __getitem__(self, index: slice[SupportsIndex | None]) -> list[ActionRowChildComponent]: ...
 
     def __getitem__(
         self, index: SupportsIndex | slice[SupportsIndex | None]
-    ) -> ActionRowMessageComponent | list[ActionRowMessageComponent]:
+    ) -> ActionRowChildComponent | list[ActionRowChildComponent]:
         return self.children[index]
 
-    def __iter__(self) -> Iterator[ActionRowMessageComponent]:
+    def __iter__(self) -> Iterator[ActionRowChildComponent]:
         return iter(self.children)
-
-    @classmethod
-    def rows_from_message(
-        cls, message: MessageWithComponents, *, strict: bool = True
-    ) -> list[ActionRow]:
-        r"""Create a list of up to 5 action rows from the components on an existing message.
-
-        This will abide by existing component format on the message, including component
-        ordering and rows. Components will be transformed to UI kit components, such that
-        they can be easily modified and re-sent as action rows.
-
-        .. note::
-            This only supports :class:`ActionRow`\s and associated components, i.e. no v2 components.
-            See :func:`.ui.components_from_message` for a function that supports all component types.
-
-        .. versionadded:: 2.6
-
-        Parameters
-        ----------
-        message: :class:`~disnake.Message` | :class:`~disnake.ForwardedMessage`
-            The message from which to extract the components.
-        strict: :class:`bool`
-            Whether or not to raise an exception if an unknown component type is encountered.
-
-        Raises
-        ------
-        TypeError
-            Strict-mode is enabled, and an unknown component type is encountered
-            or message uses v2 components (see also :attr:`.MessageFlags.is_components_v2`).
-
-        Returns
-        -------
-        :class:`list`\[:class:`ActionRow`]:
-            The action rows parsed from the components on the message.
-        """
-        rows: list[ActionRow] = []
-        for row in message.components:
-            if not isinstance(row, ActionRowComponent):
-                # can happen if message uses components v2
-                if strict:
-                    msg = f"Unexpected top-level component type: {row.type!r}"
-                    raise TypeError(msg)
-                continue
-
-            rows.append(current_row := ActionRow())
-            for component in row.children:
-                if item := _message_component_to_item(component):
-                    current_row.children.append(item)
-                elif strict:
-                    msg = f"Encountered unknown component type: {component.type!r}."
-                    raise TypeError(msg)
-
-        return rows
 
     @staticmethod
     def walk_components(
         action_rows: Sequence[ActionRow],
-    ) -> Generator[tuple[ActionRow, ActionRowMessageComponent]]:
+    ) -> Generator[tuple[ActionRow, ActionRowChildComponent]]:
         r"""Iterate over the components in a sequence of action rows, yielding each
         individual component together with the action row of which it is a child.
 
@@ -295,60 +216,28 @@ class ActionRow(UIComponent):
                 yield row, component
 
 
+@overload
 def normalize_components(
-    components: ComponentInput[NonActionRowChildT], /
-) -> Sequence[ActionRow | NonActionRowChildT]:
+    components: MessageComponents,
+) -> Sequence[MessageRootComponent]: ...
+@overload
+def normalize_components(
+    components: ModalComponents,
+) -> Sequence[ModalRootComponent]: ...
+def normalize_components(
+    components: MessageComponents | ModalComponents,
+) -> Sequence[MessageRootComponent | ModalRootComponent]:
     """Wraps consecutive actionrow-compatible components or lists in `ActionRow`s,
     while respecting the width limit. Other components are returned as-is.
-
-    If `modal` is `True`, only wraps `TextInput`s in action rows, and returns other (otherwise
-    actionrow-compatible) components as-is.
     """
     if not isinstance(components, Sequence):
         components = [components]
 
-    result: list[ActionRow | NonActionRowChildT] = []
-    auto_row = ActionRow()
-
-    for component in components:
-        if isinstance(component, WrappedComponent):
-            # action row child component, try to insert into current row, otherwise create new row
-            try:
-                auto_row.children.append(component)
-            except ValueError:
-                result.append(auto_row)
-                auto_row = ActionRow(component)
-        else:
-            if auto_row.width > 0:
-                # if the current action row has items, finish it
-                result.append(auto_row)
-                auto_row = ActionRow()
-
-            if isinstance(component, UIComponent):
-                # append non-actionrow-child components as-is
-                # (action rows, v2 components, or actionrow-child components in modals)
-                result.append(component)
-
-            elif isinstance(component, Sequence):
-                result.append(ActionRow(*component))
-
-            else:
-                assert_never(component)
-                msg = (
-                    "`components` must be a single component, "
-                    "a sequence/list of components (or action rows), "
-                    "or a nested sequence/list of action row compatible components"
-                )
-                raise TypeError(msg)
-
-    if auto_row.width > 0:
-        result.append(auto_row)
-
-    return result
+    return components
 
 
 def normalize_components_to_dict(
-    components: ComponentInput[NonActionRowChildT],
+    components: MessageComponents,
 ) -> tuple[list[MessageTopLevelComponentPayload], bool]:
     """`normalize_components`, but also turns components into dicts.
     Returns ([d1, d2, ...], has_v2_component).
@@ -364,80 +253,6 @@ def normalize_components_to_dict(
 
 
 ComponentT = TypeVar("ComponentT", Component, UIComponent)
-
-
-def _walk_internal(component: ComponentT, seen: set[ComponentT]) -> Iterator[ComponentT]:
-    if component in seen:
-        # prevent infinite recursion in case anyone manages to nest a component in itself
-        return
-    # add current component, while also creating a copy to allow reusing a component multiple times,
-    # as long as it's not within itself
-    seen = {*seen, component}
-
-    yield component
-
-    if isinstance(component, (ActionRowComponent, ActionRow)):
-        for item in component.children:
-            yield from _walk_internal(item, seen)  # pyright: ignore[reportReturnType]
-    elif isinstance(component, (SectionComponent, Section)):
-        yield from _walk_internal(component.accessory, seen)
-        for item in component.children:
-            yield from _walk_internal(item, seen)  # pyright: ignore[reportArgumentType]  # this is fine, pyright loses the conditional type when iterating
-    elif isinstance(component, (ContainerComponent, Container)):
-        for item in component.children:
-            yield from _walk_internal(item, seen)  # pyright: ignore[reportArgumentType]
-    elif isinstance(component, (LabelComponent, Label)):
-        yield from _walk_internal(component.component, seen)
-
-
-def walk_components(components: Sequence[ComponentT]) -> Iterator[ComponentT]:
-    r"""Iterate over given components, yielding each individual component,
-    including child components where applicable (e.g. for :class:`ActionRow` and :class:`Container`).
-
-    .. versionadded:: 2.11
-
-    Parameters
-    ----------
-    components: :class:`~collections.abc.Sequence`\[:class:`~disnake.Component`] | :class:`~collections.abc.Sequence`\[:class:`UIComponent`]
-        The sequence of components to iterate over. This supports both :class:`disnake.Component`
-        objects and :class:`.ui.UIComponent` objects.
-
-    Yields
-    ------
-    :class:`~disnake.Component` | :class:`UIComponent`
-        A component from the given sequence or child component thereof.
-    """
-    seen: set[ComponentT] = set()
-    for item in components:
-        yield from _walk_internal(item, seen)
-
-
-def components_from_message(message: MessageWithComponents) -> list[MessageTopLevelComponent]:
-    r"""Create a list of :class:`UIComponent`\s from the components of an existing message.
-
-    This will abide by existing component format on the message, including component
-    ordering. Components will be transformed to UI kit components, such that
-    they can be easily modified and re-sent.
-
-    .. versionadded:: 2.11
-
-    Parameters
-    ----------
-    message: :class:`~disnake.Message` | :class:`~disnake.ForwardedMessage`
-        The message from which to extract the components.
-
-    Raises
-    ------
-    TypeError
-        An unknown component type is encountered.
-
-    Returns
-    -------
-    :class:`list`\[:class:`UIComponent`]:
-        The ui components parsed from the components on the message.
-    """
-    components: list[UIComponent] = [_to_ui_component(c) for c in message.components]
-    return cast("list[MessageTopLevelComponent]", components)
 
 
 UI_COMPONENT_LOOKUP: Mapping[type[Component], type[UIComponent]] = {
@@ -473,23 +288,3 @@ def _to_ui_component(component: Component) -> UIComponent:
         raise TypeError(msg) from None
     else:
         return ui_cls.from_component(component)
-
-
-def _message_component_to_item(
-    component: ActionRowMessageComponentRaw,
-) -> ActionRowMessageComponent | None:
-    if isinstance(
-        component,
-        (
-            ButtonComponent,
-            StringSelectComponent,
-            UserSelectComponent,
-            RoleSelectComponent,
-            MentionableSelectComponent,
-            ChannelSelectComponent,
-        ),
-    ):
-        return _to_ui_component(component)  # pyright: ignore[reportReturnType]
-
-    assert_never(component)
-    return None

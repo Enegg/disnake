@@ -13,7 +13,7 @@ from .item import UIComponent, ensure_ui_component
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from .action_row import ActionRow, ActionRowMessageComponent
+    from .action_row import ActionRow
     from .file import File
     from .media_gallery import MediaGallery
     from .section import Section
@@ -21,12 +21,7 @@ if TYPE_CHECKING:
     from .text_display import TextDisplay
 
     ContainerChildUIComponent: TypeAlias = (
-        ActionRow[ActionRowMessageComponent]
-        | Section
-        | TextDisplay
-        | MediaGallery
-        | File
-        | Separator
+        ActionRow | Section | TextDisplay | MediaGallery | File | Separator
     )
 
 __all__ = ("Container",)

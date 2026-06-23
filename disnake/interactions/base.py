@@ -2,23 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import timedelta
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Generic,
-    Literal,
-    cast,
-    overload,
-)
+from typing import TYPE_CHECKING, Any, Generic, Literal, cast, overload
 
 from typing_extensions import TypeVar
 
 from .. import utils
 from ..app_commands import OptionChoice
 from ..channel import PartialMessageable
-from ..entitlement import Entitlement
+from ..embeds import Embed
 from ..enums import (
     ComponentType,
     InteractionResponseType,
@@ -36,6 +29,7 @@ from ..errors import (
     ModalChainNotSupported,
     NotFound,
 )
+from ..file import File
 from ..flags import InteractionContextTypes, MessageFlags
 from ..guild import Guild
 from ..http import HTTPClient
@@ -71,9 +65,6 @@ if TYPE_CHECKING:
 
     from ..abc import AnyChannel, MessageableChannel
     from ..app_commands import Choices
-    from ..client import Client
-    from ..embeds import Embed
-    from ..file import File
     from ..mentions import AllowedMentions
     from ..poll import Poll
     from ..state import ConnectionState
@@ -91,7 +82,7 @@ if TYPE_CHECKING:
     from ..types.snowflake import Snowflake
     from ..types.user import User as UserPayload
     from ..types.webhook import Webhook as WebhookPayload
-    from ..ui._types import MessageComponents, ModalComponents, ModalTopLevelComponent
+    from ..ui._types import MessageComponents, ModalComponents
     from ..ui.modal import Modal
     from .message import MessageInteraction
     from .modal import ModalInteraction
@@ -100,10 +91,9 @@ if TYPE_CHECKING:
 MISSING: Any = utils.MISSING
 
 T = TypeVar("T")
-ClientT = TypeVar("ClientT", bound="Client", covariant=True)
 
 
-class Interaction(Generic[ClientT]):
+class Interaction:
     r"""A base class representing a user-initiated Discord interaction.
 
     An interaction happens when a user performs an action that the client needs to
@@ -204,7 +194,7 @@ class Interaction(Generic[ClientT]):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "data",
         "id",
         "type",
@@ -238,7 +228,7 @@ class Interaction(Generic[ClientT]):
         self._state: ConnectionState = state
         # TODO: Maybe use a unique session
         self._session: ClientSession = state.http._HTTPClient__session  # pyright: ignore[reportAttributeAccessIssue]
-        self.client: ClientT = cast("ClientT", state._get_client())
+        self.client = state._get_client()
 
         # TODO(3.0): merge these fields
         # cached return value for .original_response()
@@ -284,12 +274,6 @@ class Interaction(Generic[ClientT]):
             data["channel"], guild_fallback, return_messageable=True
         )
 
-        self.entitlements: list[Entitlement] = (
-            [Entitlement(data=e, state=state) for e in entitlements_data]
-            if (entitlements_data := data.get("entitlements"))
-            else []
-        )
-
         self.authorizing_integration_owners: AuthorizingIntegrationOwners = (
             AuthorizingIntegrationOwners(data.get("authorizing_integration_owners") or {})
         )
@@ -302,21 +286,9 @@ class Interaction(Generic[ClientT]):
         self.attachment_size_limit: int = data["attachment_size_limit"]
 
     @property
-    def bot(self) -> ClientT:
-        """:class:`~disnake.ext.commands.Bot`: An alias for :attr:`.client`."""
-        return self.client
-
-    @property
     def created_at(self) -> datetime:
         """:class:`datetime.datetime`: Returns the interaction's creation time in UTC."""
         return utils.snowflake_time(self.id)
-
-    @property
-    def user(self) -> User | Member:
-        """:class:`.User` | :class:`.Member`: The user or member that sent the interaction.
-        There is an alias for this named :attr:`author`.
-        """
-        return self.author
 
     @property
     def guild(self) -> Guild | None:
@@ -460,10 +432,8 @@ class Interaction(Generic[ClientT]):
         self,
         content: str | None = MISSING,
         *,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
         poll: Poll = MISSING,
@@ -584,7 +554,7 @@ class Interaction(Generic[ClientT]):
 
             # if no attachment list was provided but we're uploading new files,
             # use current attachments as the base
-            if attachments is MISSING and (file or files):
+            if attachments is MISSING and files:
                 attachments = self._last_response.attachments
 
         previous_mentions: AllowedMentions | None = self._state.allowed_mentions
@@ -592,10 +562,8 @@ class Interaction(Generic[ClientT]):
         adapter = async_context.get()
         with handle_message_parameters(
             content=content,
-            file=file,
             files=files,
             attachments=attachments,
-            embed=embed,
             embeds=embeds,
             components=components,
             poll=poll,
@@ -666,10 +634,8 @@ class Interaction(Generic[ClientT]):
         self,
         content: str | None = None,
         *,
-        embed: Embed = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
         components: MessageComponents = MISSING,
         tts: bool = False,
@@ -690,17 +656,10 @@ class Interaction(Generic[ClientT]):
         ----------
         content: :class:`str` | :data:`None`
             The content of the message to send.
-        embed: :class:`Embed`
-            The rich embed for the content to send. This cannot be mixed with the
-            ``embeds`` parameter.
         embeds: :class:`list`\[:class:`Embed`]
             A list of embeds to send with the content. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
         files: :class:`list`\[:class:`File`]
             A list of files to upload. Must be a maximum of 10.
-            This cannot be mixed with the ``file`` parameter.
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message. If this is
             passed, then the object is merged with :attr:`Client.allowed_mentions <disnake.Client.allowed_mentions>`.
@@ -767,9 +726,7 @@ class Interaction(Generic[ClientT]):
         if self.response._response_type is None:
             callback_response = await self.response.send_message(
                 content=content,
-                embed=embed,
                 embeds=embeds,
-                file=file,
                 files=files,
                 components=components,
                 tts=tts,
@@ -783,9 +740,7 @@ class Interaction(Generic[ClientT]):
         else:
             return await self.followup.send(
                 content=content,
-                embed=embed,
                 embeds=embeds,
-                file=file,
                 files=files,
                 components=components,
                 tts=tts,
@@ -807,7 +762,7 @@ class InteractionResponse:
     .. versionadded:: 2.0
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "_parent",
         "_response_type",
     )
@@ -996,10 +951,8 @@ class InteractionResponse:
         self,
         content: str | None = None,
         *,
-        embed: Embed = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
         components: MessageComponents = MISSING,
         tts: bool = False,
@@ -1016,17 +969,10 @@ class InteractionResponse:
         ----------
         content: :class:`str` | :data:`None`
             The content of the message to send.
-        embed: :class:`Embed`
-            The rich embed for the content to send. This cannot be mixed with the
-            ``embeds`` parameter.
         embeds: :class:`list`\[:class:`Embed`]
             A list of embeds to send with the content. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
         files: :class:`list`\[:class:`File`]
             A list of files to upload. Must be a maximum of 10.
-            This cannot be mixed with the ``file`` parameter.
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message.
         components: |components_type|
@@ -1102,9 +1048,7 @@ class InteractionResponse:
         with handle_message_parameters_dict(
             content=content,
             tts=tts,
-            file=file,
             files=files,
-            embed=embed,
             embeds=embeds,
             components=components,
             ephemeral=ephemeral,
@@ -1265,9 +1209,7 @@ class InteractionResponse:
 
         with handle_message_parameters_dict(
             content=content,
-            file=file,
             files=files,
-            embed=embed,
             embeds=embeds,
             components=components,
             flags=flags,
@@ -1445,11 +1387,7 @@ class InteractionResponse:
         if modal is not None:
             modal_data = modal.to_components()
         elif title and components and custom_id:
-            items: Sequence[ModalTopLevelComponent] = normalize_components(components)
-            if len(items) > 5:
-                msg = "Maximum number of components exceeded."
-                raise ValueError(msg)
-
+            items = normalize_components(components)
             modal_data = {
                 "title": title,
                 "custom_id": custom_id,
@@ -1472,9 +1410,6 @@ class InteractionResponse:
             data=modal_data,  # pyright: ignore[reportArgumentType]
         )
         self._response_type = response_type
-
-        if modal is not None:
-            parent._state.store_modal(parent.author.id, modal)
 
         return InteractionCallbackResponse(callback_data, parent=self._parent)
 
@@ -1584,70 +1519,12 @@ class InteractionMessage(Message):
     __slots__ = ()
     _state: _InteractionMessageState
 
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> InteractionMessage: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> InteractionMessage: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> InteractionMessage: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> InteractionMessage: ...
-
     async def edit(
         self,
         content: str | None = MISSING,
         *,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
@@ -1668,20 +1545,11 @@ class InteractionMessage(Message):
         ----------
         content: :class:`str` | :data:`None`
             The content to edit the message with, or :data:`None` to clear it.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message, see the ``attachments`` parameter
-            to remove/replace existing files.
         files: :class:`list`\[:class:`File`]
-            A list of files to upload. This cannot be mixed with the ``file`` parameter.
+            A list of files to upload.
             Files will be appended to the message, see the ``attachments`` parameter
             to remove/replace existing files.
         attachments: :class:`list`\[:class:`Attachment`] | :data:`None`
@@ -1745,12 +1613,12 @@ class InteractionMessage(Message):
         :class:`InteractionMessage`
             The newly edited message.
         """
+        if isinstance(files, File):
+            files = [files]
+        if isinstance(embeds, Embed):
+            embeds = [embeds]
+
         if self._state._interaction.is_expired():
-            # We have to choose between type-ignoring the entire call,
-            # or not having these specific parameters type-checked,
-            # as we'd otherwise not match any of the overloads if all
-            # parameters were provided
-            params = {"file": file, "embed": embed}
             return await super().edit(
                 content=content,
                 embeds=embeds,
@@ -1760,14 +1628,11 @@ class InteractionMessage(Message):
                 flags=flags,
                 allowed_mentions=allowed_mentions,
                 components=components,
-                **params,
             )
 
         return await self._state._interaction.edit_original_response(
             content=content,
-            embed=embed,
             embeds=embeds,
-            file=file,
             files=files,
             attachments=attachments,
             suppress_embeds=suppress_embeds,
@@ -1829,7 +1694,7 @@ class InteractionDataResolved(dict[str, Any]):
         self,
         *,
         data: InteractionDataResolvedPayload,
-        parent: Interaction[ClientT],
+        parent: Interaction,
     ) -> None:
         data = data or {}
         super().__init__(data)
@@ -2035,9 +1900,7 @@ class InteractionCallbackResponse(Generic[ResourceT]):
         "resource",
     )
 
-    def __init__(
-        self, data: InteractionCallbackResponsePayload, *, parent: Interaction[Any]
-    ) -> None:
+    def __init__(self, data: InteractionCallbackResponsePayload, *, parent: Interaction) -> None:
         interaction_data = data["interaction"]
         self.id: int = int(interaction_data["id"])
         self.type: InteractionType = try_enum(InteractionType, interaction_data["type"])
