@@ -6,7 +6,7 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from disnake.enums import Enum
 from disnake.member import Member
@@ -16,7 +16,9 @@ from .errors import MaxConcurrencyReached
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from ...message import Message
+    from disnake import Guild
+    from disnake.abc import MessageableChannel, User
+    from disnake.message import Message
 
 __all__ = (
     "BucketType",
@@ -25,6 +27,18 @@ __all__ = (
     "DynamicCooldownMapping",
     "MaxConcurrency",
 )
+
+
+class ContextType(Protocol):
+    @property
+    def author(self) -> User: ...
+    @property
+    def guild(self) -> Guild | None: ...
+    @property
+    def channel(self) -> MessageableChannel: ...
+
+
+ContextTypeT = TypeVar("ContextTypeT")
 
 
 class BucketType(Enum):
@@ -48,7 +62,7 @@ class BucketType(Enum):
     .. versionadded:: 1.3
     """
 
-    def get_key(self, msg: Message) -> Any:
+    def get_key(self, msg: ContextType) -> Any:
         if self is BucketType.user:
             return msg.author.id
         elif self is BucketType.guild:
@@ -69,7 +83,7 @@ class BucketType(Enum):
             ).id
         return None
 
-    def __call__(self, msg: Message) -> Any:
+    def __call__(self, msg: ContextType) -> Any:
         return self.get_key(msg)
 
 
@@ -367,11 +381,11 @@ class MaxConcurrency:
     def __repr__(self) -> str:
         return f"<MaxConcurrency per={self.per!r} number={self.number} wait={self.wait}>"
 
-    def get_key(self, message: Message) -> Any:
-        return self.per.get_key(message)
+    def get_key(self, ctx: ContextType, /) -> Any:
+        return self.per.get_key(ctx)
 
-    async def acquire(self, message: Message) -> None:
-        key = self.get_key(message)
+    async def acquire(self, ctx: ContextType, /) -> None:
+        key = self.get_key(ctx)
 
         try:
             sem = self._mapping[key]
@@ -382,10 +396,10 @@ class MaxConcurrency:
         if not acquired:
             raise MaxConcurrencyReached(self.number, self.per)
 
-    async def release(self, message: Message) -> None:
+    async def release(self, ctx: ContextType, /) -> None:
         # Technically there's no reason for this function to be async
         # But it might be more useful in the future
-        key = self.get_key(message)
+        key = self.get_key(ctx)
 
         try:
             sem = self._mapping[key]

@@ -5,21 +5,10 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import Callable
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    TypeAlias,
-    TypeVar,
-    cast,
-    overload,
-)
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast, overload
 
 import disnake
-from disnake.utils import (
-    _generated,
-    _overload_with_permissions,
-    iscoroutinefunction,
-)
+from disnake.utils import _generated, _overload_with_permissions, iscoroutinefunction
 
 from .cooldowns import BucketType, Cooldown, CooldownMapping, DynamicCooldownMapping, MaxConcurrency
 from .errors import (
@@ -40,13 +29,15 @@ from .errors import (
 )
 
 if TYPE_CHECKING:
-    from typing import Concatenate
-
     from typing_extensions import ParamSpec
 
     from disnake.message import Message
 
-    from ._types import AppCheck, Coro, CoroFunc, Error, Hook
+    from ._types import AnyContext, AppCheck, Coro, CoroFunc
+    from .base_core import InvokableApplicationCommand
+
+
+Command: TypeAlias = "InvokableApplicationCommand"
 
 
 __all__ = (
@@ -73,20 +64,12 @@ __all__ = (
     "bot_has_guild_permissions",
 )
 
-MISSING: Any = disnake.utils.MISSING
-
 T = TypeVar("T")
-VT = TypeVar("VT")
-CommandT = TypeVar("CommandT", bound="Command")
-GroupT = TypeVar("GroupT", bound="Group")
-HookT = TypeVar("HookT", bound="Hook")
-ErrorT = TypeVar("ErrorT", bound="Error")
 
 
 if TYPE_CHECKING:
     P = ParamSpec("P")
 
-    CommandCallback: TypeAlias = Callable[Concatenate[object, P], Coro[T]]
 else:
     P = TypeVar("P")
 
@@ -109,9 +92,7 @@ def wrap_callback(coro: Callable[..., Coro[T]]) -> Callable[..., Coro[T | None]]
 
 
 def hooked_wrapped_callback(
-    command: Command[Any, ..., T],
-    ctx: disnake.ApplicationCommandInteraction,
-    coro: Callable[..., Coro[T]],
+    command: Command, ctx: AnyContext, coro: Callable[..., Coro[T]]
 ) -> Callable[..., Coro[T | None]]:
     # there's no way to type it nicely without causing issues down the line
     @functools.wraps(coro)
@@ -129,7 +110,7 @@ def hooked_wrapped_callback(
             raise CommandInvokeError(exc) from exc
         finally:
             if command._max_concurrency is not None:
-                await command._max_concurrency.release(ctx)  # pyright: ignore[reportArgumentType]
+                await command._max_concurrency.release(ctx)
 
             await command.call_after_hooks(ctx)
         return ret
@@ -214,15 +195,15 @@ def check(predicate: AppCheck) -> Callable[[T], T]:
     """
 
     def decorator(
-        func: Command[Any, ..., Any] | CoroFunc,
-    ) -> Command[Any, ..., Any] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         if hasattr(func, "__command_flag__"):
             func.checks.append(predicate)
         else:
             if not hasattr(func, "__commands_checks__"):
-                func.__commands_checks__ = []  # pyright: ignore[reportAttributeAccessIssue]
+                func.__commands_checks__ = []
 
-            func.__commands_checks__.append(predicate)  # pyright: ignore[reportAttributeAccessIssue]
+            func.__commands_checks__.append(predicate)
 
         return func
 
@@ -230,9 +211,9 @@ def check(predicate: AppCheck) -> Callable[[T], T]:
         decorator.predicate = predicate
     else:
 
-        @functools.wraps(predicate)  # pyright: ignore[reportArgumentType]
+        @functools.wraps(predicate)
         async def wrapper(ctx):
-            return predicate(ctx)  # pyright: ignore[reportCallIssue]
+            return predicate(ctx)
 
         decorator.predicate = wrapper
 
@@ -317,10 +298,10 @@ def app_check(predicate: AppCheck) -> Callable[[T], T]:
 
     Parameters
     ----------
-    predicate: :class:`~collections.abc.Callable`\[[:class:`disnake.ApplicationCommandInteraction`], :class:`bool`]
+    predicate: :class:`~collections.abc.Callable`\[[:class:`AnyContext`], :class:`bool`]
         The predicate to check if the command should be invoked.
     """
-    return check(predicate)  # pyright: ignore[reportArgumentType]  # impl is the same, typings are different
+    return check(predicate)  # impl is the same, typings are different
 
 
 def app_check_any(*checks: AppCheck) -> Callable[[T], T]:
@@ -333,7 +314,7 @@ def app_check_any(*checks: AppCheck) -> Callable[[T], T]:
 
     Parameters
     ----------
-    *checks: :class:`~collections.abc.Callable`\[[:class:`disnake.ApplicationCommandInteraction`], :class:`bool`]
+    *checks: :class:`~collections.abc.Callable`\[[:class:`AnyContext`], :class:`bool`]
         An argument list of checks that have been decorated with
         the :func:`app_check` decorator.
 
@@ -344,7 +325,7 @@ def app_check_any(*checks: AppCheck) -> Callable[[T], T]:
         decorator.
     """
     try:
-        return check_any(*checks)  # pyright: ignore[reportArgumentType]  # impl is the same, typings are different
+        return check_any(*checks)  # impl is the same, typings are different
     except TypeError as e:
         msg = str(e).replace("commands.check", "commands.app_check")  # fix err message
         raise TypeError(msg) from None
@@ -377,7 +358,7 @@ def has_role(item: int | str) -> Callable[[T], T]:
         The name or ID of the role to check.
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild is None:
             raise NoPrivateMessage
 
@@ -427,7 +408,7 @@ def has_any_role(*items: int | str) -> Callable[[T], T]:
             await ctx.send('You are cool indeed')
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild is None:
             raise NoPrivateMessage
 
@@ -460,7 +441,7 @@ def bot_has_role(item: int) -> Callable[[T], T]:
         instead of generic :exc:`.CheckFailure`
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild is None:
             raise NoPrivateMessage
 
@@ -490,7 +471,7 @@ def bot_has_any_role(*items: int) -> Callable[[T], T]:
         instead of generic checkfailure
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild is None:
             raise NoPrivateMessage
 
@@ -617,7 +598,7 @@ def has_permissions(**perms: bool) -> Callable[[T], T]:
         msg = f"Invalid permission(s): {', '.join(invalid)}"
         raise TypeError(msg)
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         permissions = ctx.permissions
         missing = [perm for perm, value in perms.items() if getattr(permissions, perm) != value]
 
@@ -718,7 +699,7 @@ def bot_has_permissions(**perms: bool) -> Callable[[T], T]:
         msg = f"Invalid permission(s): {', '.join(invalid)}"
         raise TypeError(msg)
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         permissions = ctx.app_permissions
         missing = [perm for perm, value in perms.items() if getattr(permissions, perm) != value]
 
@@ -818,7 +799,7 @@ def has_guild_permissions(**perms: bool) -> Callable[[T], T]:
         msg = f"Invalid permission(s): {', '.join(invalid)}"
         raise TypeError(msg)
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if not ctx.guild:
             raise NoPrivateMessage
 
@@ -919,7 +900,7 @@ def bot_has_guild_permissions(**perms: bool) -> Callable[[T], T]:
         msg = f"Invalid permission(s): {', '.join(invalid)}"
         raise TypeError(msg)
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if not ctx.guild:
             raise NoPrivateMessage
 
@@ -949,7 +930,7 @@ def dm_only() -> Callable[[T], T]:
     .. versionadded:: 1.1
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild_id is not None:
             raise PrivateMessageOnly
         return True
@@ -969,7 +950,7 @@ def guild_only() -> Callable[[T], T]:
         For application commands, consider setting the allowed :ref:`contexts <app_command_contexts>` instead.
     """
 
-    def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def predicate(ctx: AnyContext) -> bool:
         if ctx.guild_id is None:
             raise NoPrivateMessage
         return True
@@ -987,7 +968,7 @@ def is_owner() -> Callable[[T], T]:
     from :exc:`.CheckFailure`.
     """
 
-    async def predicate(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    async def predicate(ctx: AnyContext) -> bool:
         if not await ctx.bot.is_owner(ctx.author):
             msg = "You do not own this bot."
             raise NotOwner(msg)
@@ -1008,7 +989,7 @@ def is_nsfw() -> Callable[[T], T]:
         DM channels will also now pass this check.
     """
 
-    def pred(ctx: disnake.ApplicationCommandInteraction) -> bool:
+    def pred(ctx: AnyContext) -> bool:
         ch = ctx.channel
         if ctx.guild is None or (
             isinstance(
@@ -1020,7 +1001,7 @@ def is_nsfw() -> Callable[[T], T]:
                     disnake.StageChannel,
                 ),
             )
-            and ch.is_nsfw()
+            and ch.nsfw
         ):
             return True
         raise NSFWChannelRequired(ch)  # pyright: ignore[reportArgumentType]
@@ -1058,8 +1039,8 @@ def cooldown(
     """
 
     def decorator(
-        func: Command[CogT, P, T] | CoroFunc,
-    ) -> Command[CogT, P, T] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         if hasattr(func, "__command_flag__"):
             func._buckets = CooldownMapping(Cooldown(rate, per), type)
         else:
@@ -1105,8 +1086,8 @@ def dynamic_cooldown(
         raise TypeError(msg)
 
     def decorator(
-        func: Command[CogT, P, T] | CoroFunc,
-    ) -> Command[CogT, P, T] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         if hasattr(func, "__command_flag__"):
             func._buckets = DynamicCooldownMapping(cooldown, type)
         else:
@@ -1143,8 +1124,8 @@ def max_concurrency(
     """
 
     def decorator(
-        func: Command[CogT, P, T] | CoroFunc,
-    ) -> Command[CogT, P, T] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         value = MaxConcurrency(number, per=per, wait=wait)
         if hasattr(func, "__command_flag__"):
             func._max_concurrency = value
@@ -1194,8 +1175,8 @@ def before_invoke(coro) -> Callable[[T], T]:
     """
 
     def decorator(
-        func: Command[CogT, P, T] | CoroFunc,
-    ) -> Command[CogT, P, T] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         if hasattr(func, "__command_flag__"):
             func.before_invoke(coro)
         else:
@@ -1215,8 +1196,8 @@ def after_invoke(coro) -> Callable[[T], T]:
     """
 
     def decorator(
-        func: Command[CogT, P, T] | CoroFunc,
-    ) -> Command[CogT, P, T] | CoroFunc:
+        func: Command | CoroFunc,
+    ) -> Command | CoroFunc:
         if hasattr(func, "__command_flag__"):
             func.after_invoke(coro)
         else:

@@ -37,12 +37,7 @@ from disnake.channel import _channel_type_factory
 from disnake.enums import ChannelType, OptionType, try_enum_to_int
 from disnake.i18n import Localized
 from disnake.interactions import ApplicationCommandInteraction
-from disnake.utils import (
-    get_signature_parameters,
-    get_signature_return,
-    maybe_coroutine,
-    signature_has_self_param,
-)
+from disnake.utils import get_signature_parameters, get_signature_return, maybe_coroutine
 
 from . import errors
 from .converter import CONVERTER_MAPPING
@@ -454,11 +449,11 @@ class ParamInfo:
 
     def __init__(
         self,
-        default: Any | Callable[[ApplicationCommandInteraction[BotT]], Any] = ...,
+        default: Any | Callable[[ApplicationCommandInteraction], Any] = ...,
         *,
         name: LocalizedOptional = None,
         description: LocalizedOptional = None,
-        converter: Callable[[ApplicationCommandInteraction[BotT], Any], Any] | None = None,
+        converter: Callable[[ApplicationCommandInteraction, Any], Any] | None = None,
         convert_default: bool = False,
         autocomplete: AnyAutocompleter | None = None,
         choices: Choices | None = None,
@@ -852,7 +847,7 @@ def safe_call(function: Callable[..., T], /, *possible_args: Any, **possible_kwa
 def isolate_self(
     function: Callable[..., Any],
     parameters: dict[str, inspect.Parameter] | None = None,
-) -> tuple[tuple[inspect.Parameter | None, ...], dict[str, inspect.Parameter]]:
+) -> tuple[inspect.Parameter | None, dict[str, inspect.Parameter]]:
     """Create parameters without self and the first interaction.
 
     Optionally accepts a `{str: inspect.Parameter}` dict as an optimization,
@@ -861,22 +856,19 @@ def isolate_self(
     if parameters is None:
         parameters = get_signature_parameters(function)
     if not parameters:
-        return (None, None), {}
+        return None, {}
 
     parameters = dict(parameters)  # shallow copy
     parametersl = list(parameters.values())
 
     inter_param: inspect.Parameter | None = None
 
-    if signature_has_self_param(function):
-        parameters.pop(parametersl[0].name)
-        parametersl.pop(0)
     if parametersl:
         annot = parametersl[0].annotation
         if issubclass_(annot, ApplicationCommandInteraction) or annot is inspect.Parameter.empty:
             inter_param = parameters.pop(parametersl[0].name)
 
-    return (None, inter_param), parameters
+    return inter_param, parameters
 
 
 def collect_params(
@@ -889,7 +881,7 @@ def collect_params(
 
     Returns: (`cog parameter`, `interaction parameter`, `param infos`, `injections`)
     """
-    (_, inter_param), parameters = isolate_self(function, parameters)
+    inter_param, parameters = isolate_self(function, parameters)
 
     doc = disnake.utils.parse_docstring(function)["params"]
 
@@ -1036,12 +1028,12 @@ def expand_params(command: AnySlashCommand) -> list[Option]:
 
 
 def Param(
-    default: Any | Callable[[ApplicationCommandInteraction[BotT]], Any] = ...,
+    default: Any | Callable[[ApplicationCommandInteraction], Any] = ...,
     *,
     name: LocalizedOptional = None,
     description: LocalizedOptional = None,
     choices: Choices | None = None,
-    converter: Callable[[ApplicationCommandInteraction[BotT], Any], Any] | None = None,
+    converter: Callable[[ApplicationCommandInteraction, Any], Any] | None = None,
     convert_defaults: bool = False,
     autocomplete: AnyAutocompleter | None = None,
     channel_types: list[ChannelType] | None = None,

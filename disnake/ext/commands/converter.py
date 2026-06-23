@@ -5,20 +5,8 @@ from __future__ import annotations
 import functools
 import inspect
 import re
-import types
 from collections.abc import Callable, Iterable
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Generic,
-    Protocol,
-    TypeVar,
-    Union,
-    cast,
-    get_args,
-    get_origin,
-    runtime_checkable,
-)
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, runtime_checkable
 
 import disnake
 
@@ -29,8 +17,6 @@ from .errors import (
     BadInviteArgument,
     ChannelNotFound,
     ChannelNotReadable,
-    CommandError,
-    ConversionError,
     EmojiNotFound,
     GuildNotFound,
     MemberNotFound,
@@ -75,7 +61,6 @@ __all__ = (
     "PartialEmojiConverter",
     "PermissionsConverter",
     "clean_content",
-    "Greedy",
 )
 
 
@@ -305,7 +290,7 @@ class UserConverter(IDConverter[disnake.User]):
     async def convert(self, ctx: AnyContext, argument: str) -> disnake.User:
         match = self._get_id_match(argument) or re.match(r"<@!?([0-9]{17,19})>$", argument)
         state = ctx._state
-        bot: disnake.Client = cast("disnake.Client", ctx.bot)
+        bot: disnake.Client = ctx.bot
         result: disnake.User | disnake.Member | None = None
 
         if match is not None:
@@ -385,7 +370,7 @@ class PartialMessageConverter(Converter[disnake.PartialMessage]):
     def _resolve_channel(
         ctx: AnyContext, guild_id: int | None, channel_id: int
     ) -> MessageableChannel | None:
-        bot: disnake.Client = cast("disnake.Client", ctx.bot)
+        bot: disnake.Client = ctx.bot
         if guild_id is None:
             return bot.get_channel(channel_id) if channel_id else ctx.channel  # pyright: ignore[reportReturnType]
 
@@ -419,7 +404,7 @@ class MessageConverter(IDConverter[disnake.Message]):
 
     async def convert(self, ctx: AnyContext, argument: str) -> disnake.Message:
         guild_id, message_id, channel_id = PartialMessageConverter._get_id_matches(ctx, argument)
-        bot: disnake.Client = cast("disnake.Client", ctx.bot)
+        bot: disnake.Client = ctx.bot
         message = bot._connection._get_message(message_id)
         if message is not None:
             return message
@@ -879,9 +864,7 @@ class PartialEmojiConverter(Converter[disnake.PartialEmoji]):
             emoji_name: str = match.group(2)
             emoji_id = int(match.group(3))
 
-            return disnake.PartialEmoji.with_state(
-                ctx.bot._connection, animated=emoji_animated, name=emoji_name, id=emoji_id
-            )
+            return disnake.PartialEmoji(animated=emoji_animated, name=emoji_name, id=emoji_id)
 
         raise PartialEmojiConversionFailure(argument)
 
@@ -1008,65 +991,6 @@ class clean_content(Converter[str]):
         return disnake.utils.escape_mentions(result)
 
 
-class Greedy(list[T]):
-    """A special converter that greedily consumes arguments until it can't.
-    As a consequence of this behaviour, most input errors are silently discarded,
-    since it is used as an indicator of when to stop parsing.
-
-    When a parser error is met the greedy converter stops converting, undoes the
-    internal string parsing routine, and continues parsing regularly.
-
-    For example, in the following code:
-
-    .. code-block:: python3
-
-        @commands.command()
-        async def test(ctx, numbers: Greedy[int], reason: str):
-            await ctx.send("numbers: {0}, reason: {1}".format(numbers, reason))
-
-    An invocation of ``[p]test 1 2 3 4 5 6 hello`` would pass ``numbers`` with
-    ``[1, 2, 3, 4, 5, 6]`` and ``reason`` with ``hello``.
-
-    For more information, check :ref:`ext_commands_special_converters`.
-    """
-
-    __slots__ = ("converter",)
-
-    def __init__(self, *, converter: T) -> None:
-        self.converter = converter
-
-    def __repr__(self) -> str:
-        converter = getattr(self.converter, "__name__", repr(self.converter))
-        return f"Greedy[{converter}]"
-
-    def __class_getitem__(cls, params: tuple[T] | T) -> Greedy[T]:
-        if not isinstance(params, tuple):
-            params = (params,)
-        if len(params) != 1:
-            msg = "Greedy[...] only takes a single argument"
-            raise TypeError(msg)
-        converter = params[0]
-
-        origin = get_origin(converter)
-        args = get_args(converter)
-
-        if not (callable(converter) or isinstance(converter, Converter) or origin is not None):
-            msg = "Greedy[...] expects a type or a Converter instance."
-            raise TypeError(msg)
-
-        name = getattr(converter, "__name__", repr(converter))
-
-        if converter in (str, type(None)) or origin is Greedy:
-            msg = f"Greedy[{name}] is invalid."
-            raise TypeError(msg)
-
-        if origin in (Union, types.UnionType) and type(None) in args:
-            msg = f"Greedy[{name}] is invalid."
-            raise TypeError(msg)
-
-        return cls(converter=converter)  # pyright: ignore[reportArgumentType]
-
-
 def _convert_to_bool(argument: str) -> bool:
     lowered = argument.lower()
     if lowered in ("yes", "y", "true", "t", "1", "enable", "on"):
@@ -1117,44 +1041,3 @@ CONVERTER_MAPPING: dict[type[object], type[Converter]] = {
     disnake.abc.GuildChannel: GuildChannelConverter,
     disnake.Permissions: PermissionsConverter,
 }
-
-
-async def _actual_conversion(
-    ctx: AnyContext,
-    converter: type[T] | type[Converter[T]] | Converter[T] | Callable[[str], T],
-    argument: str,
-    param: inspect.Parameter,
-) -> T:
-    if converter is bool:
-        return _convert_to_bool(argument)  # pyright: ignore[reportReturnType]
-
-    if isinstance(converter, type):
-        module = converter.__module__
-        if module.startswith("disnake.") and not module.endswith("converter"):
-            converter = CONVERTER_MAPPING.get(converter, converter)
-
-    try:
-        if isinstance(converter, type) and issubclass(converter, Converter):
-            if inspect.ismethod(converter.convert):
-                return await converter.convert(ctx, argument)
-            else:
-                return await converter().convert(ctx, argument)
-        elif isinstance(converter, Converter):
-            return await converter.convert(ctx, argument)
-    except CommandError:
-        raise
-    except Exception as exc:
-        raise ConversionError(converter, exc) from exc
-
-    try:
-        return converter(argument)  # pyright: ignore[reportReturnType, reportCallIssue]
-    except CommandError:
-        raise
-    except Exception as exc:
-        try:
-            name = converter.__name__
-        except AttributeError:
-            name = converter.__class__.__name__
-
-        msg = f'Converting to "{name}" failed for parameter "{param.name}".'
-        raise BadArgument(msg) from exc

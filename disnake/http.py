@@ -50,7 +50,6 @@ if TYPE_CHECKING:
         components,
         embed,
         emoji,
-        entitlement,
         gateway,
         guild,
         interactions,
@@ -60,7 +59,6 @@ if TYPE_CHECKING:
         poll,
         role,
         sku,
-        subscription,
         threads,
         user,
         webhook,
@@ -1155,141 +1153,6 @@ class HTTPClient:
     def get_skus(self, application_id: Snowflake) -> Response[list[sku.SKU]]:
         return self.request(
             Route("GET", "/applications/{application_id}/skus", application_id=application_id)
-        )
-
-    def get_entitlements(
-        self,
-        application_id: Snowflake,
-        *,
-        # if both are specified, `after` takes priority and `before` gets ignored
-        before: Snowflake | None = None,
-        after: Snowflake | None = None,
-        limit: int = 100,
-        user_id: Snowflake | None = None,
-        guild_id: Snowflake | None = None,
-        sku_ids: SnowflakeList | None = None,
-        exclude_ended: bool = False,
-        exclude_deleted: bool = False,
-    ) -> Response[list[entitlement.Entitlement]]:
-        params: dict[str, Any] = {
-            "limit": limit,
-            "exclude_ended": int(exclude_ended),
-            "exclude_deleted": int(exclude_deleted),
-        }
-        if before is not None:
-            params["before"] = before
-        if after is not None:
-            params["after"] = after
-        if user_id is not None:
-            params["user_id"] = user_id
-        if guild_id is not None:
-            params["guild_id"] = guild_id
-        if sku_ids:
-            params["sku_ids"] = ",".join(map(str, sku_ids))
-
-        r = Route(
-            "GET", "/applications/{application_id}/entitlements", application_id=application_id
-        )
-        return self.request(r, params=params)
-
-    def get_entitlement(
-        self, application_id: Snowflake, entitlement_id: int
-    ) -> Response[entitlement.Entitlement]:
-        return self.request(
-            Route(
-                "GET",
-                "/applications/{application_id}/entitlements/{entitlement_id}",
-                application_id=application_id,
-                entitlement_id=entitlement_id,
-            )
-        )
-
-    def get_subscriptions(
-        self,
-        sku_id: Snowflake,
-        *,
-        before: Snowflake | None = None,
-        after: Snowflake | None = None,
-        limit: int = 50,
-        user_id: Snowflake | None = None,
-    ) -> Response[list[subscription.Subscription]]:
-        params: dict[str, Any] = {
-            "limit": limit,
-        }
-        if before is not None:
-            params["before"] = before
-        if after is not None:
-            params["after"] = after
-        if user_id is not None:
-            params["user_id"] = user_id
-
-        return self.request(
-            Route(
-                "GET",
-                "/skus/{sku_id}/subscriptions",
-                sku_id=sku_id,
-            ),
-            params=params,
-        )
-
-    def get_subscription(
-        self, sku_id: Snowflake, subscription_id: int
-    ) -> Response[subscription.Subscription]:
-        return self.request(
-            Route(
-                "GET",
-                "/skus/{sku_id}/subscriptions/{subscription_id}",
-                sku_id=sku_id,
-                subscription_id=subscription_id,
-            )
-        )
-
-    def create_test_entitlement(
-        self,
-        application_id: Snowflake,
-        sku_id: Snowflake,
-        owner_id: Snowflake,
-        *,
-        owner_type: Literal[1, 2],  # 1: guild, 2: user
-    ) -> Response[entitlement.Entitlement]:
-        payload: dict[str, Any] = {
-            "sku_id": sku_id,
-            "owner_id": owner_id,
-            "owner_type": owner_type,
-        }
-        return self.request(
-            Route(
-                "POST", "/applications/{application_id}/entitlements", application_id=application_id
-            ),
-            json=payload,
-        )
-
-    def delete_test_entitlement(
-        self,
-        application_id: Snowflake,
-        entitlement_id: Snowflake,
-    ) -> Response[None]:
-        return self.request(
-            Route(
-                "DELETE",
-                "/applications/{application_id}/entitlements/{entitlement_id}",
-                application_id=application_id,
-                entitlement_id=entitlement_id,
-            )
-        )
-
-    def consume_entitlement(
-        self,
-        application_id: Snowflake,
-        entitlement_id: Snowflake,
-    ) -> Response[None]:
-        return self.request(
-            Route(
-                "POST",
-                "/applications/{application_id}/entitlements/{entitlement_id}/consume",
-                application_id=application_id,
-                entitlement_id=entitlement_id,
-            )
         )
 
     # Application commands (global)

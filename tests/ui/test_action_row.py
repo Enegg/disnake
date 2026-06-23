@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: MIT
 
-from unittest import mock
-
 import pytest
 
-import disnake
 from disnake.ui import (
     ActionRow,
     Button,
@@ -19,7 +16,7 @@ button1 = Button()
 button2 = Button()
 button3 = Button()
 select = StringSelect()
-text_input = TextInput(label="a", custom_id="b")
+text_input = TextInput()
 separator = Separator()
 label__text = Label("a", text_input)
 label__select = Label("a", select)
@@ -44,38 +41,6 @@ class TestActionRow:
 
         del r[0]
         assert list(r.children) == [button2]
-
-    def test_rows_from_message(self) -> None:
-        rows = [
-            ActionRow(button1, button2),
-            ActionRow(select),
-            ActionRow(button2),
-            ActionRow(button3),
-        ]
-
-        message = mock.Mock(disnake.Message)
-        message.components = [r._underlying for r in rows]
-        result = ActionRow.rows_from_message(message)
-
-        assert len(result) == len(rows)
-        # compare component types and IDs
-        for actual, expected in zip(result, rows, strict=True):
-            assert [(type(c), c.custom_id) for c in actual] == [
-                (type(c), c.custom_id) for c in expected
-            ]
-
-    def test_rows_from_message__invalid(self) -> None:
-        message = mock.Mock(disnake.Message)
-        message.components = [ActionRow(text_input)._underlying]
-
-        # check non-strict behavior
-        non_strict = ActionRow.rows_from_message(message, strict=False)
-        assert len(non_strict) == 1
-        assert len(non_strict[0]) == 0
-
-        # check (default) strict behavior
-        with pytest.raises(TypeError, match=r"Encountered unknown component type: .*text_input"):
-            ActionRow.rows_from_message(message)
 
     def test_walk_components(self) -> None:
         rows = [
@@ -161,7 +126,7 @@ def test_normalize_components__v2(value, expected) -> None:
     ],
 )
 def test_normalize_components__modal(value, expected) -> None:
-    result = normalize_components(value, modal=True)
+    result = normalize_components(value)
     assert [(list(c.children) if isinstance(c, ActionRow) else c) for c in result] == expected
 
 
@@ -175,7 +140,7 @@ def test_normalize_components__invalid() -> None:
 
 
 def test_normalize_components_to_dict() -> None:
-    result, is_v2 = normalize_components_to_dict([button1, button2, select, ActionRow(button3)])
+    result, is_v2 = normalize_components_to_dict([[button1, button2], select, ActionRow(button3)])
     assert result == [
         {
             "type": 1,

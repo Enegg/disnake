@@ -3,18 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    ClassVar,
-    Final,
-    Generic,
-    Literal,
-    TypeAlias,
-    TypeVar,
-    Union,
-    cast,
-)
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeAlias, TypeVar, Union, cast
 
 from .asset import AssetMixin
 from .colour import Colour
@@ -124,12 +113,7 @@ SelectMenuType = Literal[
 ]
 
 # valid `ActionRow.components` item types in a message/modal
-ActionRowMessageComponent: TypeAlias = Union["Button", "AnySelectMenu"]
-ActionRowModalComponent: TypeAlias = "TextInput"
-
-# any child component type of action rows
-ActionRowChildComponent: TypeAlias = Union[ActionRowMessageComponent, ActionRowModalComponent]  # noqa: UP007
-ActionRowChildComponentT = TypeVar("ActionRowChildComponentT", bound=ActionRowChildComponent)
+ActionRowChildComponent: TypeAlias = Union["Button", "AnySelectMenu"]
 
 # valid `Section.accessory` types
 SectionAccessoryComponent: TypeAlias = Union["Thumbnail", "Button"]
@@ -138,7 +122,7 @@ SectionChildComponent: TypeAlias = "TextDisplay"
 
 # valid `Container.components` item types
 ContainerChildComponent: TypeAlias = Union[
-    "ActionRow[ActionRowMessageComponent]",
+    "ActionRow",
     "Section",
     "TextDisplay",
     "MediaGallery",
@@ -156,9 +140,9 @@ LabelChildComponent = Union[
     "Checkbox",
 ]
 
-# valid `Message.components` item types (v1/v2)
-MessageTopLevelComponentV1: TypeAlias = "ActionRow[ActionRowMessageComponent]"
-MessageTopLevelComponentV2 = Union[
+# valid `Message.components` item types
+MessageRootComponent = Union[
+    "ActionRow",
     "Section",
     "TextDisplay",
     "MediaGallery",
@@ -166,8 +150,6 @@ MessageTopLevelComponentV2 = Union[
     "Separator",
     "Container",
 ]
-MessageTopLevelComponent: TypeAlias = Union[MessageTopLevelComponentV1, MessageTopLevelComponentV2]  # noqa: UP007
-
 
 _SELECT_COMPONENT_TYPES = frozenset(
     (
@@ -230,14 +212,14 @@ class Component:
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("type", "id")
+    __slots__ = ("type", "id")
 
     __repr_attributes__: ClassVar[tuple[str, ...]]
 
     # subclasses are expected to overwrite this if they're only usable with `MessageFlags.is_components_v2`
     is_v2: ClassVar[bool] = False
 
-    type: ComponentType
+    type: ClassVar[ComponentType]
     id: int
 
     def __repr__(self) -> str:
@@ -245,7 +227,7 @@ class Component:
         return f"<{self.__class__.__name__} {attrs}>"
 
     @classmethod
-    def _raw_construct(cls, **kwargs) -> Self:
+    def _raw_construct(cls, **kwargs: Any) -> Self:
         self = cls.__new__(cls)
         for slot in get_slots(cls):
             try:
@@ -260,7 +242,7 @@ class Component:
         raise NotImplementedError
 
 
-class ActionRow(Component, Generic[ActionRowChildComponentT]):
+class ActionRow(Component):
     r"""Represents an action row.
 
     This is a component that holds up to 5 children components in a row.
@@ -282,16 +264,17 @@ class ActionRow(Component, Generic[ActionRowChildComponentT]):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("children",)
+    __slots__ = ("children",)
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
+    type: ClassVar[Literal[ComponentType.action_row]] = ComponentType.action_row
+
     def __init__(self, data: ActionRowPayload) -> None:
-        self.type: Literal[ComponentType.action_row] = ComponentType.action_row
         self.id = data.get("id", 0)
 
         children = [_component_factory(d) for d in data.get("components", [])]
-        self.children: list[ActionRowChildComponentT] = children  # pyright: ignore[reportAttributeAccessIssue]
+        self.children: list[ActionRowChildComponent] = children  # pyright: ignore[reportAttributeAccessIssue]
 
     def to_dict(self) -> ActionRowPayload:
         return {
@@ -342,7 +325,7 @@ class Button(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "style",
         "custom_id",
         "url",
@@ -353,11 +336,10 @@ class Button(Component):
     )
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
+    type: ClassVar[Literal[ComponentType.button]] = ComponentType.button
 
     def __init__(self, data: ButtonComponentPayload) -> None:
-        self.type: Literal[ComponentType.button] = ComponentType.button
         self.id = data.get("id", 0)
-
         self.style: ButtonStyle = try_enum(ButtonStyle, data["style"])
         self.custom_id: str | None = data.get("custom_id")
         self.url: str | None = data.get("url")
@@ -447,7 +429,7 @@ class BaseSelectMenu(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "custom_id",
         "placeholder",
         "min_values",
@@ -461,13 +443,12 @@ class BaseSelectMenu(Component):
     __repr_attributes__: ClassVar[tuple[str, ...]] = tuple(
         s for s in __slots__ if s != "default_values"
     )
+    type: ClassVar[SelectMenuType]
 
     # n.b: ideally this would be `BaseSelectMenuPayload`,
     # but pyright made TypedDict keys invariant and doesn't
     # fully support readonly items yet (which would help avoid this)
     def __init__(self, data: AnySelectMenuPayload) -> None:
-        component_type = try_enum(ComponentType, data["type"])
-        self.type: SelectMenuType = component_type  # pyright: ignore[reportAttributeAccessIssue]
         self.id = data.get("id", 0)
 
         self.custom_id: str = data["custom_id"]
@@ -542,13 +523,13 @@ class StringSelectMenu(BaseSelectMenu):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("options",)
+    __slots__ = ("options",)
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = (
         *BaseSelectMenu.__repr_attributes__,
         *__slots__,
     )
-    type: Literal[ComponentType.string_select]
+    type: ClassVar[Literal[ComponentType.string_select]] = ComponentType.string_select
 
     def __init__(self, data: StringSelectMenuPayload) -> None:
         super().__init__(data)
@@ -607,14 +588,13 @@ class UserSelectMenu(BaseSelectMenu):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ()
+    __slots__ = ()
 
-    type: Literal[ComponentType.user_select]
+    type: ClassVar[Literal[ComponentType.user_select]] = ComponentType.user_select
 
     if TYPE_CHECKING:
 
-        def to_dict(self) -> UserSelectMenuPayload:
-            return cast("UserSelectMenuPayload", super().to_dict())
+        def to_dict(self) -> UserSelectMenuPayload: ...
 
 
 class RoleSelectMenu(BaseSelectMenu):
@@ -659,14 +639,13 @@ class RoleSelectMenu(BaseSelectMenu):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ()
+    __slots__ = ()
 
-    type: Literal[ComponentType.role_select]
+    type: ClassVar[Literal[ComponentType.role_select]] = ComponentType.role_select
 
     if TYPE_CHECKING:
 
-        def to_dict(self) -> RoleSelectMenuPayload:
-            return cast("RoleSelectMenuPayload", super().to_dict())
+        def to_dict(self) -> RoleSelectMenuPayload: ...
 
 
 class MentionableSelectMenu(BaseSelectMenu):
@@ -711,14 +690,13 @@ class MentionableSelectMenu(BaseSelectMenu):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ()
+    __slots__ = ()
 
-    type: Literal[ComponentType.mentionable_select]
+    type: ClassVar[Literal[ComponentType.mentionable_select]] = ComponentType.mentionable_select
 
     if TYPE_CHECKING:
 
-        def to_dict(self) -> MentionableSelectMenuPayload:
-            return cast("MentionableSelectMenuPayload", super().to_dict())
+        def to_dict(self) -> MentionableSelectMenuPayload: ...
 
 
 class ChannelSelectMenu(BaseSelectMenu):
@@ -766,7 +744,7 @@ class ChannelSelectMenu(BaseSelectMenu):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("channel_types",)
+    __slots__ = ("channel_types",)
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = (
         *BaseSelectMenu.__repr_attributes__,
@@ -814,7 +792,7 @@ class SelectOption:
         Whether this option is selected by default.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "label",
         "value",
         "description",
@@ -909,7 +887,7 @@ class SelectDefaultValue:
         The type of the target object.
     """
 
-    __slots__: tuple[str, ...] = ("id", "type")
+    __slots__ = ("id", "type")
 
     def __init__(self, id: int, type: SelectDefaultValueType) -> None:
         self.id: int = id
@@ -964,7 +942,7 @@ class TextInput(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "style",
         "custom_id",
         "placeholder",
@@ -1040,7 +1018,7 @@ class Section(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("children", "accessory")
+    __slots__ = ("children", "accessory")
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1088,7 +1066,7 @@ class TextDisplay(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("content",)
+    __slots__ = ("content",)
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1131,7 +1109,7 @@ class UnfurledMediaItem:
         uploaded as an attachment.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "url",
         "proxy_url",
         "height",
@@ -1197,7 +1175,7 @@ class Thumbnail(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "media",
         "description",
         "spoiler",
@@ -1253,7 +1231,7 @@ class MediaGallery(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("items",)
+    __slots__ = ("items",)
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1289,7 +1267,7 @@ class MediaGalleryItem:
         Whether the item is marked as a spoiler. Defaults to ``False``.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "media",
         "description",
         "spoiler",
@@ -1362,7 +1340,7 @@ class FileComponent(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("file", "spoiler", "name", "size")
+    __slots__ = ("file", "spoiler", "name", "size")
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1414,7 +1392,7 @@ class Separator(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = ("divider", "spacing")
+    __slots__ = ("divider", "spacing")
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1464,7 +1442,7 @@ class Container(Component):
         .. versionadded:: 2.11
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "children",
         "accent_colour",
         "spoiler",
@@ -1535,7 +1513,7 @@ class Label(Component):
         sequential identifiers to the components in the modal.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "text",
         "description",
         "component",
@@ -1598,7 +1576,7 @@ class FileUpload(Component):
         sequential identifiers to the components in the modal.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "custom_id",
         "min_values",
         "max_values",
@@ -1651,7 +1629,7 @@ class GroupOption:
         Defaults to ``False``.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "value",
         "label",
         "description",
@@ -1736,7 +1714,7 @@ class RadioGroup(Component):
         sequential identifiers to the components in the modal.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "custom_id",
         "options",
         "required",
@@ -1799,7 +1777,7 @@ class CheckboxGroup(Component):
         sequential identifiers to the components in the modal.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "custom_id",
         "options",
         "min_values",
@@ -1863,7 +1841,7 @@ class Checkbox(Component):
         sequential identifiers to the components in the modal.
     """
 
-    __slots__: tuple[str, ...] = ("custom_id", "default")
+    __slots__ = ("custom_id", "default")
 
     __repr_attributes__: ClassVar[tuple[str, ...]] = __slots__
 
@@ -1881,18 +1859,6 @@ class Checkbox(Component):
             "custom_id": self.custom_id,
             "default": self.default,
         }
-
-
-# types of components that are allowed in a message's action rows;
-# see also `ActionRowMessageComponent` type alias
-VALID_ACTION_ROW_MESSAGE_COMPONENT_TYPES: Final = (
-    Button,
-    StringSelectMenu,
-    UserSelectMenu,
-    RoleSelectMenu,
-    MentionableSelectMenu,
-    ChannelSelectMenu,
-)
 
 
 def handle_media_item_input(value: MediaItemInput) -> UnfurledMediaItem:
@@ -1959,7 +1925,7 @@ if TYPE_CHECKING:
 
     def _message_component_factory(
         data: MessageTopLevelComponentPayload,
-    ) -> MessageTopLevelComponent: ...
+    ) -> MessageRootComponent: ...
 
 else:
     _message_component_factory = _component_factory

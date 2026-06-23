@@ -16,12 +16,7 @@ Coro: TypeAlias = Coroutine[Any, Any, T]
 MaybeCoro: TypeAlias = T | Coro[T]
 CoroFunc: TypeAlias = Callable[..., Coro[Any]]
 
+AnyContext: TypeAlias = "ApplicationCommandInteraction"
 AppCheck: TypeAlias = Callable[["ApplicationCommandInteraction"], MaybeCoro[bool]]
 Hook: TypeAlias = Callable[["ApplicationCommandInteraction"], Coro[Any]]
 Error: TypeAlias = Callable[["ApplicationCommandInteraction", "CommandError"], Coro[Any]]
-
-
-# This is merely a tag type to avoid circular import issues.
-# Yes, this is a terrible solution but ultimately it is the only solution.
-class _BaseCommand:
-    __slots__ = ()

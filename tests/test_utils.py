@@ -720,35 +720,6 @@ def test_parse_docstring_localizations() -> None:
 
 
 @pytest.mark.parametrize(
-    ("it", "max_size", "expected"),
-    [
-        ([], 3, []),
-        ([0], 3, [[0]]),
-        ([0, 1, 2], 2, [[0, 1], [2]]),
-        ([0, 1, 2, 3, 4, 5], 3, [[0, 1, 2], [3, 4, 5]]),
-    ],
-)
-@pytest.mark.parametrize("sync", [False, True])
-@pytest.mark.asyncio
-async def test_as_chunks(sync, it, max_size: int, expected) -> None:
-    if sync:
-        assert list(utils.as_chunks(it, max_size)) == expected
-    else:
-
-        async def _it():
-            for x in it:
-                yield x
-
-        assert [x async for x in utils.as_chunks(_it(), max_size)] == expected
-
-
-@pytest.mark.parametrize("max_size", [-1, 0])
-def test_as_chunks_size(max_size: int) -> None:
-    with pytest.raises(ValueError, match=r"Chunk sizes must be greater than 0."):
-        utils.as_chunks(iter([]), max_size)
-
-
-@pytest.mark.parametrize(
     ("params", "expected"),
     [([NoneType], (NoneType,)), ([NoneType, int, NoneType, float], (int, float, NoneType))],
 )
@@ -1000,33 +971,3 @@ class _Clazz:
 
     # we cannot stringify this file due to it testing annotation resolving
     _lambda: Callable[["_Clazz"], None] = lambda _: None  # noqa: UP037
-
-
-@pytest.mark.parametrize(
-    ("function", "expected"),
-    [
-        # top-level function
-        (_toplevel, False),
-        # methods in class
-        (_Clazz.func, True),
-        (_Clazz().func, False),
-        # classmethod/staticmethod isn't supported, but checked to ensure consistency
-        (_Clazz.cmethod, False),
-        (_Clazz.smethod, True),
-        # nested class methods
-        (_Clazz.Nested.func, True),
-        (_Clazz.Nested().func, False),
-        # inner methods
-        (_toplevel(), False),
-        (_Clazz().func(), False),
-        (_Clazz.Nested().func(), False),
-        # decorated method
-        (_Clazz.decorated, True),
-        (_Clazz().decorated, False),
-        # lambda (class-level)
-        (_Clazz._lambda, False),
-        (_Clazz()._lambda, False),
-    ],
-)
-def test_signature_has_self_param(function, expected) -> None:
-    assert utils.signature_has_self_param(function) == expected

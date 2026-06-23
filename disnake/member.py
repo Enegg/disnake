@@ -243,9 +243,6 @@ class Member(disnake.abc.Messageable, _UserTag):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _UserTag) and other.id == self.id
 
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
-
     def __hash__(self) -> int:
         return hash(self._user)
 

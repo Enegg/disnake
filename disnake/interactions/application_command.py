@@ -11,7 +11,8 @@ from ..guild import Guild
 from ..member import Member
 from ..message import Message
 from ..user import User
-from .base import ClientT, Interaction, InteractionDataResolved
+from ..utils import MISSING
+from .base import Interaction, InteractionDataResolved
 
 __all__ = (
     "ApplicationCommandInteraction",
@@ -31,8 +32,6 @@ __all__ = (
     "AppCmdInter",
 )
 
-MISSING = utils.MISSING
-
 if TYPE_CHECKING:
     from ..ext.commands import InvokableApplicationCommand
     from ..state import ConnectionState
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
     )
 
 
-class ApplicationCommandInteraction(Interaction[ClientT]):
+class ApplicationCommandInteraction(Interaction):
     r"""Represents an interaction with an application command.
 
     Current examples are slash commands, user commands and message commands.
@@ -172,7 +171,7 @@ class ApplicationCommandInteraction(Interaction[ClientT]):
 
 
 # TODO(3.0): consider making these classes @type_check_only and not affect runtime behavior, or even remove entirely
-class GuildCommandInteraction(ApplicationCommandInteraction[ClientT]):
+class GuildCommandInteraction(ApplicationCommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass, primarily meant for annotations.
 
     This restricts the command to only be usable in guilds and only as a guild-installed command,
@@ -192,7 +191,7 @@ class GuildCommandInteraction(ApplicationCommandInteraction[ClientT]):
     me: Member
 
 
-class UserCommandInteraction(ApplicationCommandInteraction[ClientT]):
+class UserCommandInteraction(ApplicationCommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass meant for annotations
     in user context menu commands.
 
@@ -203,7 +202,7 @@ class UserCommandInteraction(ApplicationCommandInteraction[ClientT]):
     target: User | Member
 
 
-class MessageCommandInteraction(ApplicationCommandInteraction[ClientT]):
+class MessageCommandInteraction(ApplicationCommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass meant for annotations
     in message context menu commands.
 
@@ -251,7 +250,7 @@ class ApplicationCommandInteractionData(dict[str, Any]):
         self,
         *,
         data: ApplicationCommandInteractionDataPayload,
-        parent: ApplicationCommandInteraction[ClientT],
+        parent: ApplicationCommandInteraction,
     ) -> None:
         super().__init__(data)
         self.id: int = int(data["id"])
@@ -378,10 +377,10 @@ ApplicationCommandInteractionDataResolved = InteractionDataResolved
 
 
 # People asked about shorter aliases, let's see which one catches on the most
-CommandInteraction = ApplicationCommandInteraction[ClientT]
-CmdInteraction = ApplicationCommandInteraction[ClientT]
-CommandInter = ApplicationCommandInteraction[ClientT]
-CmdInter = ApplicationCommandInteraction[ClientT]
-AppCommandInteraction = ApplicationCommandInteraction[ClientT]
-AppCommandInter = ApplicationCommandInteraction[ClientT]
-AppCmdInter = ApplicationCommandInteraction[ClientT]
+CommandInteraction = ApplicationCommandInteraction
+CmdInteraction = ApplicationCommandInteraction
+CommandInter = ApplicationCommandInteraction
+CmdInter = ApplicationCommandInteraction
+AppCommandInteraction = ApplicationCommandInteraction
+AppCommandInter = ApplicationCommandInteraction
+AppCmdInter = ApplicationCommandInteraction

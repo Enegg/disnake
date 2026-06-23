@@ -277,11 +277,6 @@ class InvokableApplicationCommand(ABC):
         self.body._default_contexts = bot._default_contexts
 
     @property
-    def dm_permission(self) -> bool:
-        """:class:`bool`: Whether this command can be used in DMs."""
-        return self.body.dm_permission
-
-    @property
     def default_member_permissions(self) -> Permissions | None:
         """:class:`.Permissions` | :data:`None`: The default required member permissions for this command.
         A member must have *all* these permissions to be able to invoke the command in a guild.
@@ -855,9 +850,6 @@ def contexts(
                 raise TypeError(msg)
             # special case - don't overwrite if `_guild_only` was set, since that takes priority
             if not func._guild_only:
-                if func.body._dm_permission is not None:
-                    msg = "Cannot use both `dm_permission` and `contexts` at the same time"
-                    raise ValueError(msg)
                 if func.body.contexts is not None:
                     msg = "Cannot set `contexts` in both parameter and decorator"
                     raise ValueError(msg)

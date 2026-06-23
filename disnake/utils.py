@@ -12,7 +12,6 @@ import os
 import pkgutil
 import re
 import sys
-import types
 import unicodedata
 import warnings
 from base64 import b64encode
@@ -96,7 +95,6 @@ __all__ = (
     "remove_markdown",
     "escape_markdown",
     "escape_mentions",
-    "as_chunks",
     "format_dt",
     "search_directory",
     "as_valid_locale",
@@ -1070,76 +1068,6 @@ def parse_docstring(func: Callable[..., Any]) -> _ParsedDocstring:
     }
 
 
-# Chunkers
-
-
-def _chunk(iterator: Iterator[T], max_size: int) -> Iterator[list[T]]:
-    ret = []
-    n = 0
-    for item in iterator:
-        ret.append(item)
-        n += 1
-        if n == max_size:
-            yield ret
-            ret = []
-            n = 0
-    if ret:
-        yield ret
-
-
-async def _achunk(iterator: AsyncIterator[T], max_size: int) -> AsyncIterator[list[T]]:
-    ret = []
-    n = 0
-    async for item in iterator:
-        ret.append(item)
-        n += 1
-        if n == max_size:
-            yield ret
-            ret = []
-            n = 0
-    if ret:
-        yield ret
-
-
-@overload
-def as_chunks(iterator: Iterator[T], max_size: int) -> Iterator[list[T]]: ...
-
-
-@overload
-def as_chunks(iterator: AsyncIterator[T], max_size: int) -> AsyncIterator[list[T]]: ...
-
-
-def as_chunks(iterator: _Iter[T], max_size: int) -> _Iter[list[T]]:
-    """A helper function that collects an iterator into chunks of a given size.
-
-    .. versionadded:: 2.0
-
-    Parameters
-    ----------
-    iterator: :class:`collections.abc.Iterator` | :class:`collections.abc.AsyncIterator`
-        The iterator to chunk, can be sync or async.
-    max_size: :class:`int`
-        The maximum chunk size.
-
-
-    .. warning::
-
-        The last chunk collected may not be as large as ``max_size``.
-
-    Returns
-    -------
-    :class:`Iterator` | :class:`AsyncIterator`
-        A new iterator which yields chunks of a given size.
-    """
-    if max_size <= 0:
-        msg = "Chunk sizes must be greater than 0."
-        raise ValueError(msg)
-
-    if isinstance(iterator, AsyncIterator):
-        return _achunk(iterator, max_size)
-    return _chunk(iterator, max_size)
-
-
 def normalise_optional_params(parameters: Iterable[Any]) -> tuple[Any, ...]:
     none_cls = type(None)
     return (*tuple(p for p in parameters if p is not none_cls), none_cls)
@@ -1344,54 +1272,6 @@ def get_signature_return(function: Callable[..., Any]) -> Any:
             ret = evaluate_annotation(ret, globalns, globalns, {})
 
     return ret
-
-
-def signature_has_self_param(function: Callable[..., Any]) -> bool:
-    # If a function was defined in a class and is not bound (i.e. is not types.MethodType),
-    # it should have a `self` parameter.
-    # Bound methods technically also have a `self` parameter, but this is
-    # used in conjunction with `inspect.signature`, which drops that parameter.
-    #
-    # There isn't really any way to reliably detect whether a function
-    # was defined in a class, other than `__qualname__`, thanks to PEP 3155.
-    # As noted in the PEP, this doesn't work with rebinding, but that should be a pretty rare edge case.
-    #
-    #
-    # There are a few possible situations here - for the purposes of this method,
-    # we want to detect the first case only:
-    # (1) The preceding component for *methods in classes* will be the class name, resulting in `Clazz.func`.
-    # (2) For *unbound* functions (not methods), `__qualname__ == __name__`.
-    # (3) Bound methods (i.e. types.MethodType) don't have a `self` parameter in the context of this function (see first paragraph).
-    #     (we currently don't expect to handle bound methods anywhere, except the default help command implementation).
-    # (4) A somewhat special case are lambdas defined in a class namespace (but not inside a method), which use `Clazz.<lambda>` and shouldn't match (1).
-    #     (lambdas at class level are a bit funky; we currently only expect them in the `Param(converter=)` kwarg, which doesn't take a `self` parameter).
-    # (5) Similarly, *nested functions* use `containing_func.<locals>.func` and shouldn't have a `self` parameter.
-    #
-    # Working solely based on this string is certainly not ideal,
-    # but the compiler does a bunch of processing just for that attribute,
-    # and there's really no other way to retrieve this information through other means later.
-    # (3.10: https://github.com/python/cpython/blob/e07086db03d2dc1cd2e2a24f6c9c0ddd422b4cf0/Python/compile.c#L744)
-    #
-    # Not reliable for classmethod/staticmethod.
-
-    qname = function.__qualname__
-    if qname == function.__name__:
-        # (2)
-        return False
-
-    if isinstance(function, types.MethodType):
-        # (3)
-        return False
-
-    # "a.b.c.d" => "a.b.c", "d"
-    parent, basename = qname.rsplit(".", 1)
-
-    if basename == "<lambda>":
-        # (4)
-        return False
-
-    # (5)
-    return not parent.endswith(".<locals>")
 
 
 TimestampStyle = Literal["t", "T", "d", "D", "f", "F", "s", "S", "R"]

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import time
-from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
 from .abc import GuildChannel, Messageable
@@ -28,7 +25,6 @@ if TYPE_CHECKING:
 
     from typing_extensions import Self
 
-    from .abc import Snowflake, SnowflakeTime
     from .channel import CategoryChannel, ForumChannel, MediaChannel, TextChannel
     from .emoji import Emoji
     from .guild import Guild
@@ -36,7 +32,6 @@ if TYPE_CHECKING:
     from .message import Message, PartialMessage
     from .role import Role
     from .state import ConnectionState
-    from .types.snowflake import SnowflakeList
     from .types.threads import (
         ForumTag as ForumTagPayload,
         PartialForumTag as PartialForumTagPayload,
@@ -375,14 +370,8 @@ class Thread(Messageable, Hashable):
         """
         return self._type is ChannelType.news_thread
 
-    def is_nsfw(self) -> bool:
-        """Whether the thread is NSFW or not.
-
-        An NSFW thread is a thread that has a parent that is an NSFW channel,
-        i.e. :meth:`.TextChannel.is_nsfw` is ``True``.
-
-        :return type: :class:`bool`
-        """
+    @property
+    def nsfw(self) -> bool:
         parent = self.parent
         return parent is not None and parent.is_nsfw()
 
@@ -497,176 +486,6 @@ class Thread(Messageable, Hashable):
 
         return base
 
-    async def delete_messages(self, messages: Iterable[Snowflake]) -> None:
-        r"""|coro|
-
-        Deletes a list of messages. This is similar to :meth:`Message.delete`
-        except it bulk deletes multiple messages.
-
-        As a special case, if the number of messages is 0, then nothing
-        is done. If the number of messages is 1 then single message
-        delete is done. If it's more than two, then bulk delete is used.
-
-        You cannot bulk delete more than 100 messages or messages that
-        are older than 14 days old.
-
-        You must have the :attr:`~Permissions.manage_messages` permission to
-        use this.
-
-        Usable only by bot accounts.
-
-        Parameters
-        ----------
-        messages: :class:`~collections.abc.Iterable`\[:class:`abc.Snowflake`]
-            An iterable of messages denoting which ones to bulk delete.
-
-        Raises
-        ------
-        ClientException
-            The number of messages to delete was more than 100.
-        Forbidden
-            You do not have proper permissions to delete the messages or
-            you're not using a bot account.
-        NotFound
-            If single delete, then the message was already deleted.
-        HTTPException
-            Deleting the messages failed.
-        """
-        if not isinstance(messages, (list, tuple)):
-            messages = list(messages)
-
-        if len(messages) == 0:
-            return  # do nothing
-
-        if len(messages) == 1:
-            message_id = messages[0].id
-            await self._state.http.delete_message(self.id, message_id)
-            return
-
-        if len(messages) > 100:
-            msg = "Can only bulk delete messages up to 100 messages"
-            raise ClientException(msg)
-
-        message_ids: SnowflakeList = [m.id for m in messages]
-        await self._state.http.delete_messages(self.id, message_ids)
-
-    async def purge(
-        self,
-        *,
-        limit: int | None = 100,
-        check: Callable[[Message], bool] = MISSING,
-        before: SnowflakeTime | None = None,
-        after: SnowflakeTime | None = None,
-        around: SnowflakeTime | None = None,
-        oldest_first: bool | None = False,
-        bulk: bool = True,
-    ) -> list[Message]:
-        r"""|coro|
-
-        Purges a list of messages that meet the criteria given by the predicate
-        ``check``. If a ``check`` is not provided then all messages are deleted
-        without discrimination.
-
-        You must have the :attr:`~Permissions.manage_messages` permission to
-        delete messages even if they are your own (unless you are a user
-        account). The :attr:`~Permissions.read_message_history` permission is
-        also needed to retrieve message history.
-
-        Examples
-        --------
-        Deleting bot's messages ::
-
-            def is_me(m):
-                return m.author == client.user
-
-            deleted = await thread.purge(limit=100, check=is_me)
-            await thread.send(f'Deleted {len(deleted)} message(s)')
-
-        Parameters
-        ----------
-        limit: :class:`int` | :data:`None`
-            The number of messages to search through. This is not the number
-            of messages that will be deleted, though it can be.
-        check: :class:`~collections.abc.Callable`\[[:class:`Message`], :class:`bool`]
-            The function used to check if a message should be deleted.
-            It must take a :class:`Message` as its sole parameter.
-        before: :class:`abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Same as ``before`` in :meth:`history`.
-        after: :class:`abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Same as ``after`` in :meth:`history`.
-        around: :class:`abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Same as ``around`` in :meth:`history`.
-        oldest_first: :class:`bool` | :data:`None`
-            Same as ``oldest_first`` in :meth:`history`.
-        bulk: :class:`bool`
-            If ``True``, use bulk delete. Setting this to ``False`` is useful for mass-deleting
-            a bot's own messages without :attr:`Permissions.manage_messages`. When ``True``, will
-            fall back to single delete if messages are older than two weeks.
-
-        Raises
-        ------
-        Forbidden
-            You do not have proper permissions to do the actions required.
-        HTTPException
-            Purging the messages failed.
-
-        Returns
-        -------
-        :class:`list`\[:class:`.Message`]
-            The list of messages that were deleted.
-        """
-        if check is MISSING:
-            check = lambda m: True
-
-        iterator = self.history(
-            limit=limit, before=before, after=after, oldest_first=oldest_first, around=around
-        )
-        ret: list[Message] = []
-        count = 0
-
-        minimum_time = int((time.time() - 14 * 24 * 60 * 60) * 1000.0 - 1420070400000) << 22
-
-        async def _single_delete_strategy(messages: Iterable[Message]) -> None:
-            for m in messages:
-                await m.delete()
-
-        strategy = self.delete_messages if bulk else _single_delete_strategy
-
-        async for message in iterator:
-            if count == 100:
-                to_delete = ret[-100:]
-                await strategy(to_delete)
-                count = 0
-                await asyncio.sleep(1)
-
-            if not check(message):
-                continue
-
-            if message.id < minimum_time:
-                # older than 14 days old
-                if count == 1:
-                    await ret[-1].delete()
-                elif count >= 2:
-                    to_delete = ret[-count:]
-                    await strategy(to_delete)
-
-                count = 0
-                strategy = _single_delete_strategy
-
-            count += 1
-            ret.append(message)
-
-        # SOme messages remaining to poll
-        if count >= 2:
-            # more than 2 messages -> bulk delete
-            to_delete = ret[-count:]
-            await strategy(to_delete)
-        elif count == 1:
-            # delete a single message
-            await ret[-1].delete()
-
-        return ret
-
     async def join(self) -> None:
         """|coro|
 
@@ -695,51 +514,6 @@ class Thread(Messageable, Hashable):
             Leaving the thread failed.
         """
         await self._state.http.leave_thread(self.id)
-
-    async def add_user(self, user: Snowflake) -> None:
-        """|coro|
-
-        Adds a user to this thread.
-
-        You must have :attr:`~.Permissions.send_messages` permission to add a user to a public thread.
-        If the thread is private then :attr:`~.Permissions.send_messages` and either :attr:`~.Permissions.create_private_threads`
-        or :attr:`~.Permissions.manage_messages` permissions
-        are required to add a user to the thread.
-
-        Parameters
-        ----------
-        user: :class:`abc.Snowflake`
-            The user to add to the thread.
-
-        Raises
-        ------
-        Forbidden
-            You do not have permissions to add the user to the thread.
-        HTTPException
-            Adding the user to the thread failed.
-        """
-        await self._state.http.add_user_to_thread(self.id, user.id)
-
-    async def remove_user(self, user: Snowflake) -> None:
-        """|coro|
-
-        Removes a user from this thread.
-
-        You must have :attr:`~Permissions.manage_threads` or be the creator of the thread to remove a user.
-
-        Parameters
-        ----------
-        user: :class:`abc.Snowflake`
-            The user to remove from the thread.
-
-        Raises
-        ------
-        Forbidden
-            You do not have permissions to remove the user from the thread.
-        HTTPException
-            Removing the user from the thread failed.
-        """
-        await self._state.http.remove_user_from_thread(self.id, user.id)
 
     async def fetch_member(self, member_id: int, /) -> ThreadMember:
         """|coro|

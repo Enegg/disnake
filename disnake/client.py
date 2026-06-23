@@ -23,7 +23,7 @@ from typing import (
 
 import aiohttp
 
-from . import abc, utils
+from . import utils
 from .activity import ActivityTypes, BaseActivity, create_activity
 from .app_commands import (
     APIMessageCommand,
@@ -36,7 +36,6 @@ from .appinfo import AppInfo
 from .backoff import ExponentialBackoff
 from .channel import PartialMessageable, _threaded_channel_factory
 from .emoji import Emoji
-from .entitlement import Entitlement
 from .enums import ApplicationCommandType, ChannelType, Event, Status
 from .errors import (
     ConnectionClosed,
@@ -51,7 +50,7 @@ from .gateway import DiscordWebSocket, ReconnectWebSocket
 from .guild import Guild
 from .http import HTTPClient
 from .i18n import LocalizationProtocol, LocalizationStore
-from .iterators import EntitlementIterator, GuildIterator
+from .iterators import GuildIterator
 from .mentions import AllowedMentions
 from .object import Object
 from .sku import SKU
@@ -146,7 +145,7 @@ class SessionStartLimit:
         The approximate time at which which the :attr:`.remaining` limit resets.
     """
 
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "total",
         "remaining",
         "reset_after",
@@ -2589,146 +2588,3 @@ class Client:
         """
         data = await self.http.get_skus(self.application_id)
         return [SKU(data=d, state=self._connection) for d in data]
-
-    def entitlements(
-        self,
-        *,
-        limit: int | None = 100,
-        before: SnowflakeTime | None = None,
-        after: SnowflakeTime | None = None,
-        user: Snowflake | None = None,
-        guild: Snowflake | None = None,
-        skus: Sequence[Snowflake] | None = None,
-        exclude_ended: bool = False,
-        exclude_deleted: bool = True,
-        oldest_first: bool = False,
-    ) -> EntitlementIterator:
-        r"""Retrieves an :class:`.AsyncIterator` that enables receiving entitlements for the application.
-
-        .. note::
-
-            This method is an API call. To get the entitlements of the invoking user/guild
-            in interactions, consider using :attr:`.Interaction.entitlements`.
-
-        Entries are returned in order from newest to oldest by default;
-        pass ``oldest_first=True`` to reverse the iteration order.
-
-        All parameters are optional.
-
-        .. versionadded:: 2.10
-
-        Parameters
-        ----------
-        limit: :class:`int` | :data:`None`
-            The number of entitlements to retrieve.
-            If :data:`None`, retrieves every entitlement.
-            Note, however, that this would make it a slow operation.
-            Defaults to ``100``.
-        before: :class:`.abc.Snowflake` | :class:`datetime.datetime`
-            Retrieves entitlements created before this date or object.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        after: :class:`.abc.Snowflake` | :class:`datetime.datetime`
-            Retrieve entitlements created after this date or object.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        user: :class:`.abc.Snowflake` | :data:`None`
-            The user to retrieve entitlements for.
-        guild: :class:`.abc.Snowflake` | :data:`None`
-            The guild to retrieve entitlements for.
-        skus: :class:`~collections.abc.Sequence`\[:class:`.abc.Snowflake`] | :data:`None`
-            The SKUs for which entitlements are retrieved.
-        exclude_ended: :class:`bool`
-            Whether to exclude ended/expired entitlements. Defaults to ``False``.
-        exclude_deleted: :class:`bool`
-            Whether to exclude deleted entitlements. Defaults to ``True``.
-        oldest_first: :class:`bool`
-            If set to ``True``, return entries in oldest->newest order. Defaults to ``False``.
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the entitlements failed.
-
-        Yields
-        ------
-        :class:`.Entitlement`
-            The entitlements for the given parameters.
-        """
-        return EntitlementIterator(
-            self.application_id,
-            state=self._connection,
-            limit=limit,
-            before=before,
-            after=after,
-            user_id=user.id if user is not None else None,
-            guild_id=guild.id if guild is not None else None,
-            sku_ids=[sku.id for sku in skus] if skus else None,
-            exclude_ended=exclude_ended,
-            exclude_deleted=exclude_deleted,
-            oldest_first=oldest_first,
-        )
-
-    async def fetch_entitlement(self, entitlement_id: int, /) -> Entitlement:
-        """|coro|
-
-        Retrieves a :class:`.Entitlement` for the given ID.
-
-        .. note::
-
-            This method is an API call. To get the entitlements of the invoking user/guild
-            in interactions, consider using :attr:`.Interaction.entitlements`.
-
-        .. versionadded:: 2.10
-
-        Parameters
-        ----------
-        entitlement_id: :class:`int`
-            The ID of the entitlement to retrieve.
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the entitlement failed.
-
-        Returns
-        -------
-        :class:`.Entitlement`
-            The retrieved entitlement.
-        """
-        data = await self.http.get_entitlement(self.application_id, entitlement_id=entitlement_id)
-        return Entitlement(data=data, state=self._connection)
-
-    async def create_entitlement(self, sku: Snowflake, owner: abc.User | Guild) -> Entitlement:
-        """|coro|
-
-        Creates a new test :class:`.Entitlement` for the given user or guild, with no expiry.
-
-        .. note::
-            This is only meant to be used with subscription SKUs. To test one-time purchases,
-            use Application Test Mode.
-
-        Parameters
-        ----------
-        sku: :class:`.abc.Snowflake`
-            The :class:`.SKU` to grant the entitlement for.
-        owner: :class:`.abc.User` | :class:`.Guild`
-            The user or guild to grant the entitlement to.
-
-        Raises
-        ------
-        HTTPException
-            Creating the entitlement failed.
-
-        Returns
-        -------
-        :class:`.Entitlement`
-            The newly created entitlement.
-        """
-        data = await self.http.create_test_entitlement(
-            self.application_id,
-            sku_id=sku.id,
-            owner_id=owner.id,
-            owner_type=2 if isinstance(owner, abc.User) else 1,
-        )
-        return Entitlement(data=data, state=self._connection)

@@ -8,18 +8,11 @@ import re
 from base64 import b64decode, b64encode
 from collections.abc import Callable
 from os import PathLike
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    ClassVar,
-    TypeAlias,
-    cast,
-    overload,
-)
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 from . import utils
 from .channel import PartialMessageable
-from .components import MessageTopLevelComponent, _message_component_factory
+from .components import MessageRootComponent, _message_component_factory
 from .embeds import Embed
 from .emoji import Emoji
 from .enums import (
@@ -40,7 +33,7 @@ from .poll import Poll
 from .reaction import Reaction
 from .threads import Thread
 from .user import User
-from .utils import MISSING, _get_as_snowflake, assert_never, escape_mentions
+from .utils import MISSING, _get_as_snowflake, assert_never
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -123,9 +116,7 @@ async def _edit_handler(
     # these are the actual edit kwargs,
     # all of which can be set to `MISSING`
     content: str | None,
-    embed: Embed | None,
     embeds: list[Embed],
-    file: File,
     files: list[File],
     attachments: list[Attachment] | None,
     suppress_embeds: bool,
@@ -133,13 +124,6 @@ async def _edit_handler(
     allowed_mentions: AllowedMentions | None,
     components: MessageComponents | None,
 ) -> Message:
-    if embed is not MISSING and embeds is not MISSING:
-        err = "Cannot mix embed and embeds keyword arguments."
-        raise TypeError(err)
-    if file is not MISSING and files is not MISSING:
-        err = "Cannot mix file and files keyword arguments."
-        raise TypeError(err)
-
     payload: dict[str, Any] = {}
     if content is not MISSING:
         if content is not None:
@@ -147,11 +131,6 @@ async def _edit_handler(
         else:
             payload["content"] = None
 
-    if file is not MISSING:
-        files = [file]
-
-    if embed is not MISSING:
-        embeds = [embed] if embed else []
     if embeds is not MISSING:
         payload["embeds"] = [e.to_dict() for e in embeds]
         for embed in embeds:
@@ -1123,7 +1102,7 @@ class Message(Hashable):
         self.tts: bool = data["tts"]
         self.content: str = data["content"]
         self.nonce: int | str | None = data.get("nonce")
-        self.components: list[MessageTopLevelComponent] = [
+        self.components: list[MessageRootComponent] = [
             _message_component_factory(d) for d in data.get("components", [])
         ]
 
@@ -1195,17 +1174,6 @@ class Message(Hashable):
         name = self.__class__.__name__
         content = (self.content[:22] + "...") if len(self.content) > 25 else self.content
         return f"<{name} id={self.id} content={content!r} channel={self.channel!r} type={self.type!r} author={self.author!r} flags={self.flags!r}>"
-
-    def _try_patch(self, data, key, transform=None) -> None:
-        try:
-            value = data[key]
-        except KeyError:
-            pass
-        else:
-            if transform is None:
-                setattr(self, key, value)
-            else:
-                setattr(self, key, transform(value))
 
     def _add_reaction(
         self, data: MessageReactionAddEvent, emoji: EmojiInputType, user_id: int
@@ -1400,61 +1368,6 @@ class Message(Hashable):
         the syntax of ``<@&role_id>`` in the message content.
         """
         return [int(x) for x in re.findall(r"<@&([0-9]{17,19})>", self.content)]
-
-    @utils.cached_slot_property("_cs_channel_mentions")
-    def channel_mentions(self) -> list[GuildChannel]:
-        r""":class:`list`\[:class:`abc.GuildChannel`]: A list of :class:`abc.GuildChannel` that were mentioned. If the message is in a private message
-        then the list is always empty.
-        """
-        if self.guild is None:
-            return []
-        it = filter(None, map(self.guild.get_channel, self.raw_channel_mentions))
-        return utils._unique(it)
-
-    @utils.cached_slot_property("_cs_clean_content")
-    def clean_content(self) -> str:
-        """:class:`str`: A property that returns the content in a "cleaned up"
-        manner. This basically means that mentions are transformed
-        into the way the client shows it. e.g. ``<#id>`` will transform
-        into ``#name``.
-
-        This will also transform @everyone and @here mentions into
-        non-mentions.
-
-        .. note::
-
-            This *does not* affect markdown. If you want to escape
-            or remove markdown then use :func:`utils.escape_markdown` or :func:`utils.remove_markdown`
-            respectively, along with this function.
-        """
-        transformations = {
-            re.escape(f"<#{channel.id}>"): f"#{channel.name}" for channel in self.channel_mentions
-        }
-
-        mention_transforms = {
-            re.escape(f"<@{member.id}>"): f"@{member.display_name}" for member in self.mentions
-        }
-
-        # add the <@!user_id> cases as well..
-        second_mention_transforms = {
-            re.escape(f"<@!{member.id}>"): f"@{member.display_name}" for member in self.mentions
-        }
-
-        transformations.update(mention_transforms)
-        transformations.update(second_mention_transforms)
-
-        if self.guild is not None:
-            role_transforms = {
-                re.escape(f"<@&{role.id}>"): f"@{role.name}" for role in self.role_mentions
-            }
-            transformations.update(role_transforms)
-
-        def repl(obj) -> str:
-            return transformations.get(re.escape(obj.group(0)), "")
-
-        pattern = re.compile("|".join(transformations.keys()))
-        result = pattern.sub(repl, self.content)
-        return escape_mentions(result)
 
     @property
     def created_at(self) -> datetime.datetime:
@@ -1765,70 +1678,12 @@ class Message(Hashable):
         """
         await self._state.http.delete_message(self.channel.id, self.id)
 
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
     async def edit(
         self,
         content: str | None = MISSING,
         *,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
@@ -1868,23 +1723,12 @@ class Message(Hashable):
         content: :class:`str` | :data:`None`
             The new content to replace the message with.
             Could be :data:`None` to remove the content.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
             This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
 
             .. versionadded:: 2.0
-
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message, see the ``attachments`` parameter
-            to remove/replace existing files.
-
-            .. versionadded:: 2.1
 
         files: :class:`list`\[:class:`File`]
             A list of files to upload. This cannot be mixed with the ``file`` parameter.
@@ -1967,9 +1811,14 @@ class Message(Hashable):
         else:
             previous_allowed_mentions = None
 
+        if isinstance(embeds, Embed):
+            embeds = [embeds]
+        if isinstance(files, File):
+            files = [files]
+
         # if no attachment list was provided but we're uploading new files,
         # use current attachments as the base
-        if attachments is MISSING and (file or files):
+        if attachments is MISSING and files:
             attachments = self.attachments
 
         return await _edit_handler(
@@ -1977,9 +1826,7 @@ class Message(Hashable):
             default_flags=self.flags.value,
             previous_allowed_mentions=previous_allowed_mentions,
             content=content,
-            embed=embed,
             embeds=embeds,
-            file=file,
             files=files,
             attachments=attachments,
             suppress_embeds=suppress_embeds,
@@ -2440,70 +2287,12 @@ class PartialMessage(Hashable):
         data = await self._state.http.get_message(self.channel.id, self.id)
         return self._state.create_message(channel=self.channel, data=data)
 
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embed: Embed | None = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        file: File = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
-    @overload
-    async def edit(
-        self,
-        content: str | None = ...,
-        *,
-        embeds: list[Embed] = ...,
-        files: list[File] = ...,
-        attachments: list[Attachment] | None = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions | None = ...,
-        components: MessageComponents | None = ...,
-    ) -> Message: ...
-
     async def edit(
         self,
         content: str | None = MISSING,
         *,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
@@ -2543,26 +2332,14 @@ class PartialMessage(Hashable):
         content: :class:`str` | :data:`None`
             The new content to replace the message with.
             Could be :data:`None` to remove the content.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
 
             .. versionadded:: 2.1
 
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message, see the ``attachments`` parameter
-            to remove/replace existing files.
-
-            .. versionadded:: 2.1
-
         files: :class:`list`\[:class:`File`]
-            A list of files to upload. This cannot be mixed with the ``file`` parameter.
+            A list of files to upload.
             Files will be appended to the message, see the ``attachments`` parameter
             to remove/replace existing files.
 
@@ -2641,17 +2418,20 @@ class PartialMessage(Hashable):
         """
         # if no attachment list was provided but we're uploading new files,
         # use current attachments as the base
-        if attachments is MISSING and (file or files):
+        if attachments is MISSING and files:
             attachments = (await self.fetch()).attachments
+
+        if isinstance(embeds, Embed):
+            embeds = [embeds]
+        if isinstance(files, File):
+            files = [files]
 
         return await _edit_handler(
             self,
             default_flags=0,
             previous_allowed_mentions=None,
             content=content,
-            embed=embed,
             embeds=embeds,
-            file=file,
             files=files,
             attachments=attachments,
             suppress_embeds=suppress_embeds,
@@ -2740,7 +2520,7 @@ class ForwardedMessage:
             data["edited_timestamp"]
         )
         self.flags: MessageFlags = MessageFlags._from_value(data.get("flags", 0))
-        self.components: list[MessageTopLevelComponent] = [
+        self.components: list[MessageRootComponent] = [
             _message_component_factory(d) for d in data.get("components", [])
         ]
         self.guild_id = guild_id

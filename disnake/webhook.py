@@ -25,8 +25,10 @@ import aiohttp
 from . import utils
 from .asset import Asset
 from .channel import PartialMessageable
+from .embeds import Embed
 from .enums import WebhookType, try_enum
 from .errors import DiscordServerError, Forbidden, HTTPException, NotFound, WebhookTokenMissing
+from .file import File
 from .flags import MessageFlags
 from .http import Route, set_attachments, to_multipart, to_multipart_with_attachments
 from .message import Message
@@ -34,6 +36,7 @@ from .mixins import Hashable
 from .object import Object
 from .ui.action_row import normalize_components_to_dict
 from .user import BaseUser, ClientUser, User
+from .utils import MISSING
 
 __all__ = (
     "Webhook",
@@ -53,8 +56,6 @@ if TYPE_CHECKING:
     from .abc import Snowflake
     from .asset import AssetBytes
     from .channel import ForumChannel, MediaChannel, StageChannel, TextChannel, VoiceChannel
-    from .embeds import Embed
-    from .file import File
     from .guild import Guild
     from .http import HTTPClient, Response
     from .mentions import AllowedMentions
@@ -64,8 +65,6 @@ if TYPE_CHECKING:
     from .types.message import Message as MessagePayload
     from .types.webhook import Webhook as WebhookPayload
     from .ui._types import MessageComponents
-
-MISSING = utils.MISSING
 
 
 class AsyncDeferredLock:
@@ -499,11 +498,9 @@ def handle_message_parameters_dict(
     ephemeral: bool | None = MISSING,
     suppress_embeds: bool | None = MISSING,
     flags: MessageFlags = MISSING,
-    file: File = MISSING,
-    files: list[File] = MISSING,
+    files: File | list[File] = MISSING,
     attachments: list[Attachment] | None = MISSING,
-    embed: Embed | None = MISSING,
-    embeds: list[Embed] = MISSING,
+    embeds: Embed | list[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
     previous_allowed_mentions: AllowedMentions | None = None,
@@ -512,19 +509,13 @@ def handle_message_parameters_dict(
     thread_name: str = MISSING,
     applied_tags: Sequence[Snowflake] = MISSING,
 ) -> DictPayloadParameters:
-    if files is not MISSING and file is not MISSING:
-        msg = "Cannot mix file and files keyword arguments."
-        raise TypeError(msg)
-    if embeds is not MISSING and embed is not MISSING:
-        msg = "Cannot mix embed and embeds keyword arguments."
-        raise TypeError(msg)
+    if isinstance(files, File):
+        files = [files]
+    if isinstance(embeds, Embed):
+        embeds = [embeds]
 
-    if file is not MISSING:
-        files = [file]
+    payload: dict[str, Any] = {}
 
-    payload = {}
-    if embed is not MISSING:
-        embeds = [embed] if embed else []
     if embeds is not MISSING:
         if len(embeds) > 10:
             msg = "embeds has a maximum of 10 elements."
@@ -601,11 +592,9 @@ def handle_message_parameters(
     ephemeral: bool | None = MISSING,
     suppress_embeds: bool | None = MISSING,
     flags: MessageFlags = MISSING,
-    file: File = MISSING,
-    files: list[File] = MISSING,
+    files: File | list[File] = MISSING,
     attachments: list[Attachment] | None = MISSING,
-    embed: Embed | None = MISSING,
-    embeds: list[Embed] = MISSING,
+    embeds: Embed | list[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
     previous_allowed_mentions: AllowedMentions | None = None,
@@ -622,10 +611,8 @@ def handle_message_parameters(
         ephemeral=ephemeral,
         suppress_embeds=suppress_embeds,
         flags=flags,
-        file=file,
         files=files,
         attachments=attachments,
-        embed=embed,
         embeds=embeds,
         components=components,
         allowed_mentions=allowed_mentions,
@@ -787,10 +774,8 @@ class WebhookMessage(Message):
     async def edit(
         self,
         content: str | None = MISSING,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
         flags: MessageFlags = MISSING,
@@ -890,15 +875,13 @@ class WebhookMessage(Message):
         """
         # if no attachment list was provided but we're uploading new files,
         # use current attachments as the base
-        if attachments is MISSING and (file or files):
+        if attachments is MISSING and files:
             attachments = self.attachments
 
         return await self._state._webhook.edit_message(
             self.id,
             content=content,
             embeds=embeds,
-            embed=embed,
-            file=file,
             files=files,
             attachments=attachments,
             components=components,
@@ -925,7 +908,7 @@ class WebhookMessage(Message):
 
 
 class BaseWebhook(Hashable):
-    __slots__: tuple[str, ...] = (
+    __slots__ = (
         "id",
         "type",
         "guild_id",
@@ -1127,7 +1110,7 @@ class Webhook(BaseWebhook):
         .. versionadded:: 2.6
     """
 
-    __slots__: tuple[str, ...] = ("session",)
+    __slots__ = ("session",)
 
     def __init__(
         self,
@@ -1500,10 +1483,8 @@ class Webhook(BaseWebhook):
         ephemeral: bool = ...,
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
-        file: File = ...,
-        files: list[File] = ...,
-        embed: Embed = ...,
-        embeds: list[Embed] = ...,
+        files: File | list[File] = ...,
+        embeds: Embed | list[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
         poll: Poll = ...,
@@ -1524,10 +1505,8 @@ class Webhook(BaseWebhook):
         ephemeral: bool = ...,
         suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
-        file: File = ...,
-        files: list[File] = ...,
-        embed: Embed = ...,
-        embeds: list[Embed] = ...,
+        files: File | list[File] = ...,
+        embeds: Embed | list[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
         poll: Poll = ...,
@@ -1547,10 +1526,8 @@ class Webhook(BaseWebhook):
         ephemeral: bool = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
-        embed: Embed = MISSING,
-        embeds: list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
         components: MessageComponents = MISSING,
         thread: Snowflake = MISSING,
@@ -1600,16 +1577,10 @@ class Webhook(BaseWebhook):
 
             .. versionadded:: 2.0
 
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
         files: :class:`list`\[:class:`File`]
             A list of files to upload. Must be a maximum of 10.
-            This cannot be mixed with the ``file`` parameter.
-        embed: :class:`Embed`
-            The rich embed for the content to send. This cannot be mixed with the ``embeds`` parameter.
         embeds: :class:`list`\[:class:`Embed`]
             A list of embeds to send with the content. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message. If this is
             passed, then the object is merged with :attr:`Client.allowed_mentions <disnake.Client.allowed_mentions>`, if applicable.
@@ -1735,9 +1706,7 @@ class Webhook(BaseWebhook):
             username=username,
             avatar_url=avatar_url,
             tts=tts,
-            file=file,
             files=files,
-            embed=embed,
             embeds=embeds,
             ephemeral=ephemeral,
             suppress_embeds=suppress_embeds,
@@ -1829,10 +1798,8 @@ class Webhook(BaseWebhook):
         message_id: int,
         *,
         content: str | None = MISSING,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
+        embeds: Embed | list[Embed] = MISSING,
+        files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
         flags: MessageFlags = MISSING,
@@ -1866,23 +1833,11 @@ class Webhook(BaseWebhook):
             The ID of the message to edit.
         content: :class:`str` | :data:`None`
             The content to edit the message with, or :data:`None` to clear it.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message, see the ``attachments`` parameter
-            to remove/replace existing files.
-
-            .. versionadded:: 2.0
-
         files: :class:`list`\[:class:`File`]
-            A list of files to upload. This cannot be mixed with the ``file`` parameter.
+            A list of files to upload.
             Files will be appended to the message, see the ``attachments`` parameter
             to remove/replace existing files.
 
@@ -1952,16 +1907,14 @@ class Webhook(BaseWebhook):
 
         # if no attachment list was provided but we're uploading new files,
         # use current attachments as the base
-        if attachments is MISSING and (file or files):
+        if attachments is MISSING and files:
             attachments = (await self.fetch_message(message_id, thread=thread)).attachments
 
         previous_mentions: AllowedMentions | None = getattr(self._state, "allowed_mentions", None)
         params = handle_message_parameters(
             content=content,
-            file=file,
             files=files,
             attachments=attachments,
-            embed=embed,
             embeds=embeds,
             components=components,
             flags=flags,

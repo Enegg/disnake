@@ -13,7 +13,7 @@ from ..components import _SELECT_COMPONENT_TYPE_VALUES
 from ..enums import ComponentType
 from ..message import Message
 from ..utils import cached_slot_property
-from .base import ClientT, Interaction, InteractionDataResolved
+from .base import Interaction, InteractionDataResolved
 
 if TYPE_CHECKING:
     from ..state import ConnectionState
@@ -30,7 +30,7 @@ __all__ = ("ModalInteraction", "ModalInteractionData")
 T = TypeVar("T")
 
 
-class ModalInteraction(Interaction[ClientT]):
+class ModalInteraction(Interaction):
     r"""Represents an interaction with a modal.
 
     .. versionadded:: 2.4
@@ -156,26 +156,11 @@ class ModalInteraction(Interaction[ClientT]):
             else:
                 yield component
 
-    def walk_raw_components(
-        self,
-    ) -> Generator[ModalInteractionInnerComponentDataPayload]:
-        r"""Returns a generator that yields raw component data of the innermost/non-layout
-        components one by one, as provided by Discord.
-        This does not contain all fields of the components due to API limitations.
-
-        .. versionadded:: 2.6
-
-        Returns
-        -------
-        :class:`~collections.abc.Generator`\[:class:`dict`]
-        """
-        yield from self._walk_components(self.data.components)
-
     def _resolve_values(
         self, resolve: Callable[[Snowflake, ComponentType], T]
     ) -> dict[str, str | bool | None | Sequence[str | T]]:
         values: dict[str, str | bool | None | Sequence[str | T]] = {}
-        for component in self.walk_raw_components():
+        for component in self._walk_components(self.data.components):
             match component["type"]:
                 case (
                     ComponentType.text_input.value
@@ -232,18 +217,6 @@ class ModalInteraction(Interaction[ClientT]):
         # we expect the api to only provide valid values; there won't be any messages/attachments here.
         return self._resolve_values(lambda id, type: resolved_data.get_with_type(id, type, str(id)))
 
-    @cached_slot_property("_cs_text_values")
-    def text_values(self) -> dict[str, str]:
-        r""":class:`dict`\[:class:`str`, :class:`str`]: Returns the text values the user has entered in the modal.
-        This is a dict of the form ``{custom_id: value}``.
-        """
-        text_input_type = ComponentType.text_input.value
-        return {
-            component["custom_id"]: component.get("value") or ""
-            for component in self.walk_raw_components()
-            if component["type"] == text_input_type
-        }
-
     @property
     def custom_id(self) -> str:
         """:class:`str`: The custom ID of the modal."""
@@ -276,7 +249,7 @@ class ModalInteractionData(dict[str, Any]):
         self,
         *,
         data: ModalInteractionDataPayload,
-        parent: ModalInteraction[ClientT],
+        parent: ModalInteraction,
     ) -> None:
         super().__init__(data)
         self.custom_id: str = data["custom_id"]

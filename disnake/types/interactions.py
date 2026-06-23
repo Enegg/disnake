@@ -8,7 +8,6 @@ from .appinfo import ApplicationIntegrationType
 from .channel import ChannelType
 from .components import MessageTopLevelComponent, Modal
 from .embed import Embed
-from .entitlement import Entitlement
 from .i18n import LocalizationDict
 from .member import Member, MemberWithUser
 from .role import Role
@@ -359,7 +358,6 @@ class _BaseUserInteraction(_BaseInteraction):
     locale: str
     guild_id: NotRequired[Snowflake]
     guild_locale: NotRequired[str]
-    entitlements: NotRequired[list[Entitlement]]
     authorizing_integration_owners: NotRequired[AuthorizingIntegrationOwners]
     context: NotRequired[InteractionContextType]
     # one of these two will always exist, according to docs

@@ -6,8 +6,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypeAlias, TypeVar, Union
 
 if TYPE_CHECKING:
-    from typing import TypeAlias
-
     from . import (
         ActionRow,
         Button,
@@ -18,7 +16,6 @@ if TYPE_CHECKING:
         Section,
         Separator,
         TextDisplay,
-        TextInput,
     )
     from .item import WrappedComponent
     from .select import ChannelSelect, MentionableSelect, RoleSelect, StringSelect, UserSelect
@@ -28,12 +25,12 @@ AnySelect: TypeAlias = Union[
     "ChannelSelect", "MentionableSelect", "RoleSelect", "StringSelect", "UserSelect"
 ]
 
-# valid `ActionRow.components` item types in a message/modal
-ActionRowMessageComponent: TypeAlias = Union["Button", "AnySelect"]
+# valid `ActionRow.components`
+ActionRowChildComponent: TypeAlias = Union["Button", "AnySelect"]
 
-# valid message component types (v1/v2)
-MessageTopLevelComponentV1: TypeAlias = "ActionRow[ActionRowMessageComponent]"
-MessageTopLevelComponentV2: TypeAlias = Union[
+# valid message component types
+MessageRootComponent: TypeAlias = Union[
+    "ActionRow",
     "Section",
     "TextDisplay",
     "MediaGallery",
@@ -41,38 +38,25 @@ MessageTopLevelComponentV2: TypeAlias = Union[
     "Separator",
     "Container",
 ]
-MessageTopLevelComponent: TypeAlias = Union[MessageTopLevelComponentV1, MessageTopLevelComponentV2]  # noqa: UP007
 
-# valid modal component types (separate type with ActionRow until fully deprecated)
-ModalTopLevelComponent: TypeAlias = Union[
-    "TextDisplay",
-    "Label",
-]
+# valid modal component types
+ModalRootComponent: TypeAlias = Union["TextDisplay", "Label"]
 
-ActionRowChildT = TypeVar("ActionRowChildT", bound="WrappedComponent")
 NonActionRowChildT = TypeVar(
     "NonActionRowChildT",
-    bound=MessageTopLevelComponentV2 | ModalTopLevelComponent,
+    bound=MessageRootComponent | ModalRootComponent,
 )
 
 # generic utility type for any single ui component (within some generic bounds)
 AnyUIComponentInput: TypeAlias = Union[
-    ActionRowChildT,  # action row child component
-    "ActionRow[ActionRowChildT]",  # action row with given child types
+    "WrappedComponent",  # action row child component
+    "ActionRow",  # action row with given child types
     NonActionRowChildT,  # some subset of (v2) components that work outside of action rows
 ]
 
-# The generic to end all generics.
-# This represents valid input types where components are expected,
-# providing some shortcuts/quality-of-life input shapes.
-ComponentInput: TypeAlias = (
-    AnyUIComponentInput[ActionRowChildT, NonActionRowChildT]
-    | Sequence[AnyUIComponentInput[ActionRowChildT, NonActionRowChildT] | Sequence[ActionRowChildT]]
+MessageComponents: TypeAlias = (
+    MessageRootComponent
+    | Sequence[MessageRootComponent | Sequence[ActionRowChildComponent]]
+    | Sequence[ActionRowChildComponent]
 )
-
-MessageComponents = ComponentInput[ActionRowMessageComponent, MessageTopLevelComponentV2]
-
-ModalComponents = ComponentInput[
-    "TextInput",  # deprecated
-    ModalTopLevelComponent,
-]
+ModalComponents: TypeAlias = ModalRootComponent | Sequence[ModalRootComponent]

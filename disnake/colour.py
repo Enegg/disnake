@@ -53,10 +53,6 @@ class Colour:
     __slots__ = ("value",)
 
     def __init__(self, value: int) -> None:
-        if not isinstance(value, int):
-            msg = f"Expected int parameter, received {value.__class__.__name__} instead."
-            raise TypeError(msg)
-
         self.value: int = value
 
     def _get_byte(self, byte: int) -> int:
@@ -64,9 +60,6 @@ class Colour:
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Colour) and self.value == other.value
-
-    def __ne__(self, other: object) -> bool:
-        return not self.__eq__(other)
 
     def __str__(self) -> str:
         return f"#{self.value:0>6x}"

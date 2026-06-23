@@ -11,7 +11,6 @@ from .activity import PartialPresenceUpdate, PresenceData, SendableActivity
 from .appinfo import PartialAppInfo, PartialGatewayAppInfo
 from .channel import Channel, GuildChannel
 from .emoji import Emoji, PartialEmoji
-from .entitlement import Entitlement
 from .guild import Guild, UnavailableGuild
 from .interactions import BaseInteraction, GuildApplicationCommandPermissions
 from .invite import InviteTargetType, InviteType
@@ -19,7 +18,6 @@ from .member import MemberWithUser
 from .message import Message
 from .role import Role
 from .snowflake import Snowflake, SnowflakeList
-from .subscription import Subscription
 from .threads import Thread, ThreadMember, ThreadMemberWithPresence, ThreadType
 from .user import AvatarDecorationData, User
 
@@ -415,27 +413,3 @@ class TypingStartEvent(TypedDict):
     user_id: Snowflake
     timestamp: int
     member: NotRequired[MemberWithUser]
-
-
-# https://docs.discord.com/developers/events/gateway-events#entitlement-create
-EntitlementCreate: TypeAlias = Entitlement
-
-
-# https://docs.discord.com/developers/events/gateway-events#entitlement-update
-EntitlementUpdate: TypeAlias = Entitlement
-
-
-# https://docs.discord.com/developers/events/gateway-events#entitlement-delete
-EntitlementDelete: TypeAlias = Entitlement
-
-
-# https://docs.discord.com/developers/events/gateway-events#subscription-create
-SubscriptionCreate: TypeAlias = Subscription
-
-
-# https://docs.discord.com/developers/events/gateway-events#subscription-update
-SubscriptionUpdate: TypeAlias = Subscription
-
-
-# https://docs.discord.com/developers/events/gateway-events#subscription-delete
-SubscriptionDelete: TypeAlias = Subscription

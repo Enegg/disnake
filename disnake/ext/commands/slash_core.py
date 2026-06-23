@@ -29,10 +29,7 @@ if TYPE_CHECKING:
 
     from .base_core import CommandCallback
 
-MISSING = utils.MISSING
-
 __all__ = ("InvokableSlashCommand", "SubCommandGroup", "SubCommand", "slash_command")
-
 
 SlashCommandT = TypeVar("SlashCommandT", bound="InvokableSlashCommand")
 

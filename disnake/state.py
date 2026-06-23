@@ -31,7 +31,6 @@ from .channel import (
 )
 from .components import _SELECT_COMPONENT_TYPES
 from .emoji import Emoji
-from .entitlement import Entitlement
 from .enums import ApplicationCommandType, ChannelType, ComponentType, MessageType, Status, try_enum
 from .flags import ApplicationFlags, Intents, MemberCacheFlags
 from .guild import Guild
@@ -62,9 +61,7 @@ from .raw_models import (
     RawTypingEvent,
 )
 from .role import Role
-from .subscription import Subscription
 from .threads import Thread, ThreadMember
-from .ui.modal import Modal, ModalStore
 from .user import ClientUser, User
 from .utils import MISSING
 from .webhook import Webhook
@@ -224,10 +221,6 @@ class ConnectionState:
             self._status = "invisible" if status is Status.offline else str(status)
 
         if intents is not None:
-            if not isinstance(intents, Intents):
-                msg = f"intents parameter must be Intents, not {type(intents)!r}."
-                raise TypeError(msg)
-
             if not intents.guilds:
                 _log.warning(
                     "Guilds intent seems to be disabled. This may cause state related issues."
@@ -249,13 +242,6 @@ class ConnectionState:
         if member_cache_flags is None:
             member_cache_flags = MemberCacheFlags.from_intents(self._intents)
         else:
-            if not isinstance(member_cache_flags, MemberCacheFlags):
-                msg = (
-                    "member_cache_flags parameter must be MemberCacheFlags, "
-                    f"not {type(member_cache_flags)!r}"
-                )
-                raise TypeError(msg)
-
             member_cache_flags._verify_intents(self._intents)
 
         self.member_cache_flags: MemberCacheFlags = member_cache_flags
@@ -283,9 +269,6 @@ class ConnectionState:
         if application_commands:
             self._global_application_commands: dict[int, APIApplicationCommand] = {}
             self._guild_application_commands: dict[int, dict[int, APIApplicationCommand]] = {}
-
-        if modals:
-            self._modal_store: ModalStore = ModalStore(self)
 
         # LRU of max size 128
         self._private_channels: OrderedDict[int, PrivateChannel] = OrderedDict()
@@ -360,9 +343,6 @@ class ConnectionState:
         emoji_id = int(data["id"])
         self._emojis[emoji_id] = emoji = Emoji(guild=guild, state=self, data=data)
         return emoji
-
-    def store_modal(self, user_id: int, modal: Modal) -> None:
-        self._modal_store.add_modal(user_id, modal)
 
     @property
     def guilds(self) -> list[Guild]:
@@ -776,8 +756,7 @@ class ConnectionState:
     def parse_message_reaction_add(self, data: gateway.MessageReactionAddEvent) -> None:
         emoji = data["emoji"]
         emoji_id = utils._get_as_snowflake(emoji, "id")
-        emoji = PartialEmoji.with_state(
-            self,
+        emoji = PartialEmoji(
             id=emoji_id,
             animated=emoji.get("animated", False),
             name=emoji["name"],  # pyright: ignore[reportArgumentType]
@@ -820,8 +799,7 @@ class ConnectionState:
     def parse_message_reaction_remove(self, data: gateway.MessageReactionRemoveEvent) -> None:
         emoji = data["emoji"]
         emoji_id = utils._get_as_snowflake(emoji, "id")
-        emoji = PartialEmoji.with_state(
-            self,
+        emoji = PartialEmoji(
             id=emoji_id,
             animated=emoji.get("animated", False),
             # may be `None` in gateway events if custom emoji data isn't available anymore
@@ -848,8 +826,7 @@ class ConnectionState:
     ) -> None:
         emoji = data["emoji"]
         emoji_id = utils._get_as_snowflake(emoji, "id")
-        emoji = PartialEmoji.with_state(
-            self,
+        emoji = PartialEmoji(
             id=emoji_id,
             animated=emoji.get("animated", False),
             # may be `None` in gateway events if custom emoji data isn't available anymore
@@ -931,7 +908,6 @@ class ConnectionState:
 
         elif data["type"] == 5:
             interaction = ModalInteraction(data=data, state=self)
-            self._modal_store.dispatch(interaction)
             self.dispatch("modal_submit", interaction)
 
         else:
@@ -1549,30 +1525,6 @@ class ConnectionState:
                 )
                 self.dispatch("typing", channel, member, timestamp)
 
-    def parse_entitlement_create(self, data: gateway.EntitlementCreate) -> None:
-        entitlement = Entitlement(data=data, state=self)
-        self.dispatch("entitlement_create", entitlement)
-
-    def parse_entitlement_update(self, data: gateway.EntitlementUpdate) -> None:
-        entitlement = Entitlement(data=data, state=self)
-        self.dispatch("entitlement_update", entitlement)
-
-    def parse_entitlement_delete(self, data: gateway.EntitlementDelete) -> None:
-        entitlement = Entitlement(data=data, state=self)
-        self.dispatch("entitlement_delete", entitlement)
-
-    def parse_subscription_create(self, data: gateway.SubscriptionCreate) -> None:
-        subscription = Subscription(data=data, state=self)
-        self.dispatch("subscription_create", subscription)
-
-    def parse_subscription_update(self, data: gateway.SubscriptionUpdate) -> None:
-        subscription = Subscription(data=data, state=self)
-        self.dispatch("subscription_update", subscription)
-
-    def parse_subscription_delete(self, data: gateway.SubscriptionDelete) -> None:
-        subscription = Subscription(data=data, state=self)
-        self.dispatch("subscription_delete", subscription)
-
     def _get_reaction_user(self, channel: MessageableChannel, user_id: int) -> User | Member | None:
         if isinstance(channel, (TextChannel, VoiceChannel, Thread, StageChannel)):
             return channel.guild.get_member(user_id)
@@ -1593,8 +1545,7 @@ class ConnectionState:
         if (emoji := self._emojis.get(emoji_id)) is not None:
             return emoji
 
-        return PartialEmoji.with_state(
-            self,
+        return PartialEmoji(
             # This may be `None` when custom emoji data in reactions isn't available.
             # Should generally be fine, since we have an id at this point.
             name=data["name"],  # pyright: ignore[reportArgumentType]
@@ -1624,8 +1575,7 @@ class ConnectionState:
         if id and (emoji := self._emojis.get(id)) is not None:
             return emoji
 
-        return PartialEmoji.with_state(
-            self,
+        return PartialEmoji(
             # Note: this does not render correctly if it's a custom emoji, there's just no name information here sometimes.
             # This may change in a future API version, but for now we'll just have to accept it.
             name=name or "",

@@ -5,16 +5,10 @@ from __future__ import annotations
 import copy
 from abc import ABC
 from collections.abc import Callable, Mapping
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Protocol,
-    TypeAlias,
-    overload,
-    runtime_checkable,
-)
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, runtime_checkable
 
 from . import utils
+from .embeds import Embed
 from .enums import (
     ChannelType,
 )
@@ -24,6 +18,7 @@ from .mentions import AllowedMentions
 from .object import Object
 from .permissions import PermissionOverwrite, Permissions
 from .role import Role
+from .utils import MISSING
 
 __all__ = (
     "Snowflake",
@@ -38,9 +33,7 @@ if TYPE_CHECKING:
 
     from .asset import Asset
     from .channel import CategoryChannel, DMChannel, GroupChannel, PartialMessageable
-    from .embeds import Embed
     from .guild import Guild, GuildChannel as AnyGuildChannel, GuildMessageable
-    from .iterators import HistoryIterator
     from .member import Member
     from .message import Message, MessageReference, PartialMessage
     from .poll import Poll
@@ -58,8 +51,6 @@ if TYPE_CHECKING:
     AnyChannel: TypeAlias = MessageableChannel | AnyGuildChannel
 
     SnowflakeTime: TypeAlias = "Snowflake | datetime"
-
-MISSING = utils.MISSING
 
 
 @runtime_checkable
@@ -143,7 +134,6 @@ class User(Snowflake, Protocol):
 
 
 # FIXME: this shouldn't be a protocol. isinstance(thread, PrivateChannel) returns true, and issubclass doesn't work.
-@runtime_checkable
 class PrivateChannel(Snowflake, Protocol):
     """An ABC that details the common operations on a private Discord channel.
 
@@ -384,7 +374,7 @@ class GuildChannel(ABC):
             return False
 
         category = self.guild.get_channel(self.category_id)
-        return bool(category and category.overwrites == self.overwrites)
+        return bool(category is not None and category.overwrites == self.overwrites)
 
     @property
     def flags(self) -> ChannelFlags:
@@ -613,87 +603,13 @@ class Messageable:
     async def _get_channel(self) -> MessageableChannel:
         raise NotImplementedError
 
-    @overload
-    async def send(
-        self,
-        content: str | None = ...,
-        *,
-        tts: bool = ...,
-        embed: Embed = ...,
-        file: File = ...,
-        nonce: str | int = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions = ...,
-        reference: Message | MessageReference | PartialMessage = ...,
-        mention_author: bool = ...,
-        components: MessageComponents = ...,
-        poll: Poll = ...,
-    ) -> Message: ...
-
-    @overload
-    async def send(
-        self,
-        content: str | None = ...,
-        *,
-        tts: bool = ...,
-        embed: Embed = ...,
-        files: list[File] = ...,
-        nonce: str | int = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions = ...,
-        reference: Message | MessageReference | PartialMessage = ...,
-        mention_author: bool = ...,
-        components: MessageComponents = ...,
-        poll: Poll = ...,
-    ) -> Message: ...
-
-    @overload
-    async def send(
-        self,
-        content: str | None = ...,
-        *,
-        tts: bool = ...,
-        embeds: list[Embed] = ...,
-        file: File = ...,
-        nonce: str | int = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions = ...,
-        reference: Message | MessageReference | PartialMessage = ...,
-        mention_author: bool = ...,
-        components: MessageComponents = ...,
-        poll: Poll = ...,
-    ) -> Message: ...
-
-    @overload
-    async def send(
-        self,
-        content: str | None = ...,
-        *,
-        tts: bool = ...,
-        embeds: list[Embed] = ...,
-        files: list[File] = ...,
-        nonce: str | int = ...,
-        suppress_embeds: bool = ...,
-        flags: MessageFlags = ...,
-        allowed_mentions: AllowedMentions = ...,
-        reference: Message | MessageReference | PartialMessage = ...,
-        mention_author: bool = ...,
-        components: MessageComponents = ...,
-        poll: Poll = ...,
-    ) -> Message: ...
-
     async def send(
         self,
         content: str | None = None,
         *,
         tts: bool = False,
-        embed: Embed | None = None,
-        embeds: list[Embed] | None = None,
-        file: File | None = None,
-        files: list[File] | None = None,
+        embeds: Embed | list[Embed] | None = None,
+        files: File | list[File] | None = None,
         nonce: str | int | None = None,
         suppress_embeds: bool | None = None,
         flags: MessageFlags | None = None,
@@ -702,7 +618,7 @@ class Messageable:
         mention_author: bool | None = None,
         components: MessageComponents | None = None,
         poll: Poll | None = None,
-    ):
+    ) -> Message:
         r"""|coro|
 
         Sends a message to the destination with the content given.
@@ -731,20 +647,13 @@ class Messageable:
             The content of the message to send.
         tts: :class:`bool`
             Whether the message should be sent using text-to-speech.
-        embed: :class:`.Embed`
-            The rich embed for the content to send. This cannot be mixed with the
-            ``embeds`` parameter.
         embeds: :class:`list`\[:class:`.Embed`]
             A list of embeds to send with the content. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
 
             .. versionadded:: 2.0
 
-        file: :class:`~disnake.File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
         files: :class:`list`\[:class:`~disnake.File`]
             A list of files to upload. Must be a maximum of 10.
-            This cannot be mixed with the ``file`` parameter.
         nonce: :class:`str` | :class:`int`
             The nonce to use for sending this message. If the message was successfully sent,
             then the message will have a nonce with this value.
@@ -833,28 +742,13 @@ class Messageable:
         state = self._state
         content = str(content) if content is not None else None
 
-        if file is not None and files is not None:
-            msg = "cannot pass both file and files parameter to send()"
-            raise TypeError(msg)
-
-        if file is not None:
-            if not isinstance(file, File):
-                msg = "file parameter must be File"
-                raise TypeError(msg)
-            files = [file]
-
-        if embed is not None and embeds is not None:
-            msg = "cannot pass both embed and embeds parameter to send()"
-            raise TypeError(msg)
-
-        if embed is not None:
-            embeds = [embed]
+        if isinstance(files, File):
+            files = [files]
+        if isinstance(embeds, Embed):
+            embeds = [embeds]
 
         embeds_payload = None
         if embeds is not None:
-            if len(embeds) > 10:
-                msg = "embeds parameter must be a list of up to 10 elements"
-                raise ValueError(msg)
             for embed in embeds:
                 if embed._files:
                     files = files or []
@@ -910,13 +804,6 @@ class Messageable:
             flags_payload = flags.value
 
         if files is not None:
-            if len(files) > 10:
-                msg = "files parameter must be a list of up to 10 elements"
-                raise ValueError(msg)
-            elif not all(isinstance(file, File) for file in files):
-                msg = "files parameter must be a list of File"
-                raise TypeError(msg)
-
             try:
                 data = await state.http.send_files(
                     channel.id,
@@ -949,7 +836,6 @@ class Messageable:
             )
 
         return state.create_message(channel=channel, data=data)
-
 
     async def trigger_typing(self) -> None:
         """|coro|
@@ -988,74 +874,3 @@ class Messageable:
         channel = await self._get_channel()
         data = await self._state.http.get_message(channel.id, id)
         return self._state.create_message(channel=channel, data=data)
-
-    def history(
-        self,
-        *,
-        limit: int | None = 100,
-        before: SnowflakeTime | None = None,
-        after: SnowflakeTime | None = None,
-        around: SnowflakeTime | None = None,
-        oldest_first: bool | None = None,
-    ) -> HistoryIterator:
-        """Returns an :class:`.AsyncIterator` that enables receiving the destination's message history.
-
-        You must have :attr:`.Permissions.read_message_history` permission to use this.
-
-        Examples
-        --------
-        Usage ::
-
-            counter = 0
-            async for message in channel.history(limit=200):
-                if message.author == client.user:
-                    counter += 1
-
-        Flattening into a list: ::
-
-            messages = await channel.history(limit=123).flatten()
-            # messages is now a list of Message...
-
-        All parameters are optional.
-
-        Parameters
-        ----------
-        limit: :class:`int` | :data:`None`
-            The number of messages to retrieve.
-            If :data:`None`, retrieves every message in the channel. Note, however,
-            that this would make it a slow operation.
-        before: :class:`.abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Retrieve messages before this date or message.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        after: :class:`.abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Retrieve messages after this date or message.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        around: :class:`.abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Retrieve messages around this date or message.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-            When using this argument, the maximum limit is 101. Note that if the limit is an
-            even number then this will return at most limit + 1 messages.
-        oldest_first: :class:`bool` | :data:`None`
-            If set to ``True``, return messages in oldest->newest order. Defaults to ``True`` if
-            ``after`` is specified, otherwise ``False``.
-
-        Raises
-        ------
-        Forbidden
-            You do not have permissions to get channel message history.
-        HTTPException
-            The request to get message history failed.
-
-        Yields
-        ------
-        :class:`.Message`
-            The message with the message data parsed.
-        """
-        from .iterators import HistoryIterator  # cyclic import
-
-        return HistoryIterator(
-            self, limit=limit, before=before, after=after, around=around, oldest_first=oldest_first
-        )

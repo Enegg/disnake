@@ -30,12 +30,7 @@ def streaming() -> _activity.Streaming:
     return _activity.Streaming(name="me", url="https://disnake.dev")
 
 
-@pytest.fixture
-def spotify() -> _activity.Spotify:
-    return _activity.Spotify()
-
-
-@pytest.fixture(params=["activity", "game", "custom_activity", "streaming", "spotify"])
+@pytest.fixture(params=["activity", "game", "custom_activity", "streaming"])
 def any_activity(request):
     return request.getfixturevalue(request.param)
 

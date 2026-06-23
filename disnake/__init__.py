@@ -36,7 +36,6 @@ from .components import *
 from .custom_warnings import *
 from .embeds import *
 from .emoji import *
-from .entitlement import *
 from .enums import *
 from .errors import *
 from .file import *
@@ -57,7 +56,6 @@ from .reaction import *
 from .role import *
 from .shard import *
 from .sku import *
-from .subscription import *
 from .team import *
 from .threads import *
 from .user import *

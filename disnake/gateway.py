@@ -738,9 +738,6 @@ class DiscordWebSocket:
         since: int = 0,
     ) -> None:
         if activity is not None:
-            if not isinstance(activity, BaseActivity):
-                msg = "activity must derive from BaseActivity."
-                raise TypeError(msg)
             activity_data = (activity.to_dict(),)
         else:
             activity_data = ()

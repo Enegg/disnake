@@ -44,11 +44,11 @@ from .member import Member
 from .mixins import Hashable
 from .role import Role
 from .threads import Thread
+from .utils import MISSING
 
 __all__ = ("Guild",)
 
 VocalGuildChannel: TypeAlias = VoiceChannel | StageChannel
-MISSING = utils.MISSING
 
 if TYPE_CHECKING:
     from .abc import Snowflake, SnowflakeTime
