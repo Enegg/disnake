@@ -1606,6 +1606,35 @@ def repr_from_init(
     skip_defaults: bool = True,
     **attr_param_overrides: str,
 ) -> Callable[[type[T]], type[T]]:
+    r"""Class decorator that synthesizes a `__repr__` and `__rich_repr__`.
+
+    Parameters
+    ----------
+    ignored_params:
+        Collection of parameter names which should be omitted from the repr.
+    user_repr:
+        Whether to use `Class(param=value, ...)` or `<Class param=value ...>`-style repr.
+    skip_defaults:
+        Whether attributes whose value is equal to the default should be omitted from the repr.
+    **attr_param_overrides:
+        Mapping of parameter to attribute name the value should be accessed from.
+        Useful for parameters that are stored in an internal field (`id="_id"`)
+        or whose name differs entirely (`components="children"`).
+        Also supports chained access (`id="_underlying.id"`).
+
+    ```
+    @repr_from_init(user_repr=True, my_args="seq", h="_h", y="z")
+    class Foo:
+        def __init__(self, a: float, *my_args: int, h: str = "", y: bool = False) -> None:
+            self.a: float = a
+            self.seq: list[int] = list(my_args)
+            self._h: str = h
+            self.z: bool = y
+
+    repr(Foo(3.0, 1, 2, 3, h="h", y=True))  # "Foo(3.0, 1, 2, 3, h='h', y=True)"
+    ```
+    """
+
     def wrapper(cls: type[T], /) -> type[T]:
         signature = inspect.signature(cls.__init__)
 
@@ -1733,7 +1762,9 @@ def _make_user_repr_from_init(
 
     ns: dict[str, Any] = {}
     exec(source, None, ns)  # noqa: S102
-    return ns["__create_fn__"](**locals)
+    fn = ns["__create_fn__"](**locals)
+    fn.__doc__ = "Return repr(self)."
+    return fn
 
 
 def _make_rich_repr_from_init(
@@ -1782,6 +1813,7 @@ def _make_rich_repr_from_init(
     ns: dict[str, Any] = {}
     exec(source, None, ns)  # noqa: S102
     fn = ns["__create_fn__"](**locals)
+    fn.__doc__ = "Yield rich repr."
     if not user_repr:
         fn.angular = True
     return fn
