@@ -30,7 +30,7 @@ from collections.abc import (
 )
 from inspect import getdoc as _getdoc, isawaitable as _isawaitable, signature as _signature
 from operator import attrgetter
-from types import EllipsisType, UnionType
+from types import UnionType
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -137,6 +137,8 @@ class _cached_property:
 
 if TYPE_CHECKING:
     cached_property: TypeAlias = property
+
+    from rich.repr import RichReprResult
 
     from .abc import Snowflake
     from .asset import AssetBytes
@@ -1555,50 +1557,6 @@ def humanize_list(values: list[str], combine: str) -> str:
         return f" {combine} ".join(values)
 
 
-def make_repr(
-    *positional: str,
-    _unpack_: str = "",
-    _cast_to_str_: Container[str] = (),
-    **keywords: EllipsisType | str,
-) -> Callable[[type[T]], type[T]]:
-    r"""Decorator that synthesizes a `__repr__` for a class.
-
-    Parameters
-    ----------
-    *positional:
-        Attributes whose values should appear as passed positionally.
-    \_unpack_:
-        A name of a single attribute that corresponds to *args in `__init__`.
-        Its elements will be unpacked.
-    \_cast_to_str_:
-        Set of attribute names whose values should be converted to string via str rather than repr.
-    **keywords:
-        Attributes to display as `key=value` pairs. Leading `_` is stripped from `key`.
-        Setting the value to `...` will use `key` as `value`.
-    ```
-    @make_repr("a", _unpack_="seq", _h=..., y="z")
-    class Foo:
-        def __init__(a: float, *my_args: int, h: str = "", y: bool = False) -> None:
-            self.a: float = a
-            self.seq: list[int] = list(my_args)
-            self._h: str = h
-            self.z: bool = y
-
-    repr(Foo(3.0, 1, 2, 3, h="h", y=True))  # Foo(3.0, 1, 2, 3, h="h", y=True)
-    ```
-    """
-    __repr__ = _make_init_repr_fn(positional, _unpack_, _cast_to_str_, keywords)
-    __rich_repr__ = _make_rich_repr_fn(positional, _unpack_, keywords, user_repr=True)
-
-    def wrapper(cls: type[T], /) -> type[T]:
-        # signature of 'Callable[[object], str]' is lacking pos-or-kw 'self' param
-        cls.__repr__ = __repr__  # pyright: ignore[reportAttributeAccessIssue]
-        cls.__rich_repr__ = __rich_repr__  # pyright: ignore[reportAttributeAccessIssue]
-        return cls
-
-    return wrapper
-
-
 def repr_from_init(
     *,
     ignored_params: Container[str] = (),
@@ -1773,9 +1731,7 @@ def _make_rich_repr_from_init(
     overrides: Mapping[str, str] = {},
     user_repr: bool = False,
     skip_defaults: bool = True,
-) -> Callable[
-    [object], Iterator[object | tuple[str | None, object] | tuple[str | None, object, object]]
-]:
+) -> Callable[[object], RichReprResult]:
 
     iterable = iter(signature.parameters.items())
     next(iterable)  # skip 'self'
@@ -1814,78 +1770,6 @@ def _make_rich_repr_from_init(
     exec(source, None, ns)  # noqa: S102
     fn = ns["__create_fn__"](**locals)
     fn.__doc__ = "Yield rich repr."
-    if not user_repr:
-        fn.angular = True
-    return fn
-
-
-def _make_init_repr_fn(
-    positional_params: Sequence[str] = (),
-    unpack_param: str = "",
-    cast_to_str: Container[str] = (),
-    keyword_params: Mapping[str, EllipsisType | str] = {},
-) -> Callable[[object], str]:
-    args_parts: list[str] = []
-
-    if positional_params:
-        args_parts.append(
-            ", ".join(
-                f"{{self.{pos}!{'s' if pos in cast_to_str else 'r'}}}" for pos in positional_params
-            )
-        )
-        if keyword_params:
-            args_parts.append(", ")
-        elif unpack_param:
-            args_parts.append(f'{{", " if self.{unpack_param} else ""}}')
-    if unpack_param:
-        repr_fn = "str" if unpack_param in cast_to_str else "repr"
-        args_parts.append(f'{{", ".join(map({repr_fn}, self.{unpack_param}))}}')
-        if keyword_params:
-            args_parts.append(f'{{", " if self.{unpack_param} else ""}}')
-    if keyword_params:
-        args_parts.append(
-            ", ".join(
-                f"{kw.lstrip('_')}={{self.{kw if val is ... else val}!{'s' if kw in cast_to_str else 'r'}}}"
-                for kw, val in keyword_params.items()
-            )
-        )
-
-    source = (
-        "def __repr__(self) -> str:\n"
-        f"    return f'{{self.__class__.__name__}}({''.join(args_parts)})'"
-    )
-    ns: dict[str, Any] = {}
-    exec(source, None, ns)  # noqa: S102
-    return ns["__repr__"]
-
-
-def _make_rich_repr_fn(
-    positional_params: Sequence[str] = (),
-    unpack_param: str = "",
-    keyword_params: Mapping[str, EllipsisType | str] = {},
-    user_repr: bool = False,
-) -> Callable[
-    [object], Iterator[object | tuple[str | None, object] | tuple[str | None, object, object]]
-]:
-    lines: list[str] = []
-
-    if positional_params:
-        for pos_param in positional_params:
-            lines.append(f"    yield self.{pos_param}")
-    if unpack_param:
-        lines.append(f"    yield from self.{unpack_param}")
-    if keyword_params:
-        for kw, val in keyword_params.items():
-            if val is ...:
-                val = kw
-            lines.append(f"    yield {kw.lstrip('_')!r}, self.{val}")
-    if not lines:
-        lines.append("    return iter(())")
-
-    source = "def __rich_repr__(self):\n" + "\n".join(lines)
-    ns: dict[str, Any] = {}
-    exec(source, None, ns)  # noqa: S102
-    fn = ns["__rich_repr__"]
     if not user_repr:
         fn.angular = True
     return fn
