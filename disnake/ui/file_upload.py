@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from ..components import FileUpload as FileUploadComponent
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -17,14 +17,7 @@ if TYPE_CHECKING:
 __all__ = ("FileUpload",)
 
 
-@make_repr(
-    custom_id=...,
-    min_values=...,
-    max_values=...,
-    required=...,
-    file_types=...,
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class FileUpload(UIComponent):
     r"""Represents a UI file upload.
 

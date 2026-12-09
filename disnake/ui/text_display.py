@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..components import TextDisplay as TextDisplayComponent
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -15,10 +15,7 @@ if TYPE_CHECKING:
 __all__ = ("TextDisplay",)
 
 
-@make_repr(
-    "content",
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class TextDisplay(UIComponent):
     """Represents a UI text display.
 

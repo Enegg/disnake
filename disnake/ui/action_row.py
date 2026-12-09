@@ -42,7 +42,7 @@ from ..components import (
     UserSelectMenu as UserSelectComponent,
 )
 from ..enums import ButtonStyle, ChannelType, ComponentType, TextInputStyle
-from ..utils import MISSING, SequenceProxy, assert_never, copy_doc, make_repr
+from ..utils import MISSING, SequenceProxy, assert_never, copy_doc, repr_from_init
 from ._types import (
     ActionRowChildT,
     ActionRowMessageComponent,
@@ -120,7 +120,7 @@ ActionRowChildDefaultT = TypeVar(
 )
 
 
-@make_repr(_unpack_="_children", _id=...)
+@repr_from_init(user_repr=True, components="_children", id="_id")
 class ActionRow(UIComponent, Generic[ActionRowChildDefaultT]):
     """Represents a UI action row. Useful for lower level component manipulation.
 

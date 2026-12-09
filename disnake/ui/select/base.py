@@ -19,7 +19,7 @@ from typing_extensions import Self, TypeVar
 from ...components import AnySelectMenu, SelectDefaultValue
 from ...enums import ComponentType, SelectDefaultValueType
 from ...object import Object
-from ...utils import MISSING, humanize_list, make_repr
+from ...utils import MISSING, humanize_list, repr_from_init
 from .._types import P, V_co, V_deco
 from ..item import DecoratedItem, Item, ItemCallbackType
 
@@ -37,16 +37,7 @@ SelectDefaultValueMultiInputType: TypeAlias = SelectValueT | SelectDefaultValue
 SelectDefaultValueInputType: TypeAlias = SelectDefaultValueMultiInputType[SelectValueT] | Object
 
 
-@make_repr(
-    custom_id=...,
-    placeholder=...,
-    min_values=...,
-    max_values=...,
-    disabled=...,
-    required=...,
-    id=...,
-    row=...,
-)
+@repr_from_init(user_repr=True)
 class BaseSelect(Generic[SelectMenuT, SelectValueT, V_co], Item[V_co], ABC):
     """Represents an abstract UI select menu.
 

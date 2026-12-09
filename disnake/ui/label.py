@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from ..components import Label as LabelComponent
 from ..enums import ComponentType
-from ..utils import copy_doc, make_repr
+from ..utils import copy_doc, repr_from_init
 from .item import UIComponent, ensure_ui_component
 
 if TYPE_CHECKING:
@@ -26,12 +26,7 @@ if TYPE_CHECKING:
 __all__ = ("Label",)
 
 
-@make_repr(
-    "text",
-    "component",
-    description=...,
-    _id=...,
-)
+@repr_from_init(user_repr=True, id="_id")
 class Label(UIComponent):
     """Represents a UI label.
 

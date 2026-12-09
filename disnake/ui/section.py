@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from ..components import Section as SectionComponent
 from ..enums import ComponentType
-from ..utils import copy_doc, make_repr
+from ..utils import copy_doc, repr_from_init
 from .item import UIComponent, ensure_ui_component
 from .text_display import TextDisplay
 
@@ -21,11 +21,7 @@ if TYPE_CHECKING:
 __all__ = ("Section",)
 
 
-@make_repr(
-    _unpack_="children",
-    accessory=...,
-    _id=...,
-)
+@repr_from_init(user_repr=True, components="children", id="_id")
 class Section(UIComponent):
     r"""Represents a UI section.
 

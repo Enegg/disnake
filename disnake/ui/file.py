@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..components import FileComponent, UnfurledMediaItem, handle_media_item_input
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -18,11 +18,7 @@ if TYPE_CHECKING:
 __all__ = ("File",)
 
 
-@make_repr(
-    "file",
-    spoiler=...,
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class File(UIComponent):
     """Represents a UI file component.
 

@@ -29,7 +29,7 @@ from .enums import (
 )
 from .flags import UnfurledMediaItemFlags
 from .partial_emoji import PartialEmoji, _EmojiTag
-from .utils import MISSING, _get_as_snowflake, assert_never, get_slots, make_repr
+from .utils import MISSING, _get_as_snowflake, assert_never, get_slots, repr_from_init
 
 if TYPE_CHECKING:
     from typing import TypeAlias
@@ -791,6 +791,7 @@ class ChannelSelectMenu(BaseSelectMenu):
         return payload
 
 
+@repr_from_init(user_repr=True)
 class SelectOption:
     """Represents a string select menu's option.
 
@@ -848,12 +849,6 @@ class SelectOption:
 
         self.emoji = emoji
         self.default = default
-
-    def __repr__(self) -> str:
-        return (
-            f"<SelectOption label={self.label!r} value={self.value!r} description={self.description!r} "
-            f"emoji={self.emoji!r} default={self.default!r}>"
-        )
 
     def __str__(self) -> str:
         if self.emoji:
@@ -1119,7 +1114,7 @@ class TextDisplay(Component):
         }
 
 
-@make_repr("url")
+@repr_from_init(user_repr=True)
 class UnfurledMediaItem:
     """Represents an unfurled/resolved media item within a component.
 
@@ -1310,11 +1305,7 @@ class MediaGallery(Component):
         }
 
 
-@make_repr(
-    "media",
-    "description",
-    spoiler=...,
-)
+@repr_from_init(user_repr=True)
 class MediaGalleryItem:
     """Represents an item inside a :class:`MediaGallery`.
 
@@ -1687,6 +1678,7 @@ class FileUpload(Component):
 AnyGroupOptionPayload = Union["RadioGroupOptionPayload", "CheckboxGroupOptionPayload"]
 
 
+@repr_from_init(user_repr=True)
 class GroupOption:
     """Represents an option inside a :class:`RadioGroup` or :class:`CheckboxGroup`.
 
@@ -1748,12 +1740,6 @@ class GroupOption:
             payload["description"] = self.description
 
         return payload
-
-    def __repr__(self) -> str:
-        return (
-            f"<GroupOption label={self.label!r} value={self.value!r} "
-            f"description={self.description!r} default={self.default!r}>"
-        )
 
 
 GroupOptionInput: TypeAlias = Sequence[GroupOption | str] | Mapping[str, str]

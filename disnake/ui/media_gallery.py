@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..components import MediaGallery as MediaGalleryComponent, MediaGalleryItem
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -16,10 +16,7 @@ if TYPE_CHECKING:
 __all__ = ("MediaGallery",)
 
 
-@make_repr(
-    _unpack_="items",
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class MediaGallery(UIComponent):
     """Represents a UI media gallery.
 

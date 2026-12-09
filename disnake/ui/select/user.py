@@ -17,7 +17,7 @@ from ...enums import ComponentType, SelectDefaultValueType
 from ...member import Member
 from ...object import Object
 from ...user import ClientUser, User
-from ...utils import MISSING
+from ...utils import MISSING, repr_from_init
 from .._types import P, V_co, V_deco
 from ..item import DecoratedItem, ItemCallbackType
 from .base import BaseSelect, SelectDefaultValueInputType, _create_decorator
@@ -32,6 +32,7 @@ __all__ = (
 )
 
 
+@repr_from_init(user_repr=True)
 class UserSelect(BaseSelect[UserSelectMenu, "User | Member", V_co]):
     r"""Represents a UI user select menu.
 

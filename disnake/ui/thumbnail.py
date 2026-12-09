@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..components import Thumbnail as ThumbnailComponent, UnfurledMediaItem, handle_media_item_input
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -17,12 +17,7 @@ if TYPE_CHECKING:
 __all__ = ("Thumbnail",)
 
 
-@make_repr(
-    "media",
-    "description",
-    spoiler=...,
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class Thumbnail(UIComponent):
     """Represents a UI thumbnail.
 

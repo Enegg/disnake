@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..components import CheckboxGroup as CheckboxGroupComponent, GroupOption, _parse_group_options
 from ..enums import ComponentType
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import UIComponent
 
 if TYPE_CHECKING:
@@ -18,14 +18,7 @@ if TYPE_CHECKING:
 __all__ = ("CheckboxGroup",)
 
 
-@make_repr(
-    "options",
-    custom_id=...,
-    min_values=...,
-    max_values=...,
-    required=...,
-    id=...,
-)
+@repr_from_init(user_repr=True)
 class CheckboxGroup(UIComponent):
     r"""Represents a UI checkbox group.
 

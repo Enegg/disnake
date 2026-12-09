@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, TypeAlias, cast
 from ..colour import Colour
 from ..components import Container as ContainerComponent
 from ..enums import ComponentType
-from ..utils import copy_doc, make_repr
+from ..utils import copy_doc, repr_from_init
 from .item import UIComponent, ensure_ui_component
 
 if TYPE_CHECKING:
@@ -32,11 +32,11 @@ if TYPE_CHECKING:
 __all__ = ("Container",)
 
 
-@make_repr(
-    _unpack_="children",
-    _accent_colour=...,
-    spoiler=...,
-    _id=...,
+@repr_from_init(
+    user_repr=True,
+    components="children",
+    accent_colour="_accent_colour",
+    id="_id",
 )
 class Container(UIComponent):
     r"""Represents a UI container.

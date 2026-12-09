@@ -9,7 +9,7 @@ from disnake import utils
 
 from ..components import TextInput as TextInputComponent
 from ..enums import ComponentType, TextInputStyle
-from ..utils import MISSING, make_repr
+from ..utils import MISSING, repr_from_init
 from .item import WrappedComponent
 
 if TYPE_CHECKING:
@@ -18,17 +18,7 @@ if TYPE_CHECKING:
 __all__ = ("TextInput",)
 
 
-@make_repr(
-    custom_id=...,
-    style=...,
-    placeholder=...,
-    value=...,
-    required=...,
-    min_length=...,
-    max_length=...,
-    id=...,
-    _cast_to_str_={"style"},
-)
+@repr_from_init(user_repr=True, label="_underlying.label")
 class TextInput(WrappedComponent):
     """Represents a UI text input.
 

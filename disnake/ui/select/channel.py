@@ -17,7 +17,7 @@ from ...components import ChannelSelectMenu
 from ...enums import ChannelType, ComponentType, SelectDefaultValueType
 from ...object import Object
 from ...threads import Thread
-from ...utils import MISSING, make_repr
+from ...utils import MISSING, repr_from_init
 from .._types import P, V_co, V_deco
 from ..item import DecoratedItem, ItemCallbackType
 from .base import BaseSelect, SelectDefaultValueInputType, _create_decorator
@@ -34,17 +34,7 @@ __all__ = (
 )
 
 
-@make_repr(
-    custom_id=...,
-    placeholder=...,
-    min_values=...,
-    max_values=...,
-    disabled=...,
-    channel_types=...,
-    required=...,
-    id=...,
-    row=...,
-)
+@repr_from_init(user_repr=True)
 class ChannelSelect(BaseSelect[ChannelSelectMenu, "AnyChannel", V_co]):
     r"""Represents a UI channel select menu.
 

@@ -16,7 +16,7 @@ from ...components import RoleSelectMenu
 from ...enums import ComponentType, SelectDefaultValueType
 from ...object import Object
 from ...role import Role
-from ...utils import MISSING
+from ...utils import MISSING, repr_from_init
 from .._types import P, V_co, V_deco
 from ..item import DecoratedItem, ItemCallbackType
 from .base import BaseSelect, SelectDefaultValueInputType, _create_decorator
@@ -31,6 +31,7 @@ __all__ = (
 )
 
 
+@repr_from_init(user_repr=True)
 class RoleSelect(BaseSelect[RoleSelectMenu, "Role", V_co]):
     r"""Represents a UI role select menu.
 
