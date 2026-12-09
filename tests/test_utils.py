@@ -1117,3 +1117,57 @@ def test_make_repr(
     )
     result = repr_fn(obj)
     assert result == repr_str
+
+
+@pytest.mark.parametrize(
+    ("signature", "repr_str", "make_repr_fn", "kwargs"),
+    [
+        ("", "", utils.repr_from_init(user_repr=True), {}),
+        ("a, /", "1", utils.repr_from_init(user_repr=True), {"a": 1}),
+        ("a", "a=1", utils.repr_from_init(user_repr=True), {"a": 1}),
+        ("a", "a=1", utils.repr_from_init(user_repr=True, a="_a"), {"_a": 1}),
+        ("a", "a=1", utils.repr_from_init(user_repr=True, a="b"), {"b": 1}),
+        ("a=1", "", utils.repr_from_init(user_repr=True), {"a": 1}),
+        ("*a", "1, 2, 3", utils.repr_from_init(user_repr=True, a="star"), {"star": (1, 2, 3)}),
+        ("*a", "", utils.repr_from_init(user_repr=True), {"a": ()}),
+        (
+            "a, /, *args",
+            "3.0, 1, 2, 3",
+            utils.repr_from_init(user_repr=True),
+            {"a": 3.0, "args": (1, 2, 3)},
+        ),
+        (
+            "*args, b",
+            "1, 2, 3, b=()",
+            utils.repr_from_init(user_repr=True),
+            {"b": (), "args": (1, 2, 3)},
+        ),
+        (
+            "a, /, *args, b",
+            "3.0, 1, 2, 3, b=()",
+            utils.repr_from_init(user_repr=True),
+            {"a": 3.0, "b": (), "args": (1, 2, 3)},
+        ),
+        ("*args, b", "b=()", utils.repr_from_init(user_repr=True), {"b": (), "args": ()}),
+        (
+            "a, /, *args, b",
+            "3.0, b=()",
+            utils.repr_from_init(user_repr=True),
+            {"a": 3.0, "b": (), "args": ()},
+        ),
+    ],
+)
+def test_repr_from_init(
+    signature: str,
+    repr_str: str,
+    make_repr_fn: Callable[[type[object]], type[object]],
+    kwargs: Mapping[str, Any],
+) -> None:
+    source = f"def __init__(self, {signature}): ..."
+    ns: dict[str, Any] = {}
+    exec(source, None, ns)  # noqa: S102
+    cls = make_repr_fn(type("Class", (), ns))
+
+    obj = SimpleNamespace(**kwargs)
+    result = cls.__repr__(obj)
+    assert result == f"{SimpleNamespace.__name__}({repr_str})"
