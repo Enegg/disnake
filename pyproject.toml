@@ -404,9 +404,6 @@ include = [
     "tests",
     "*.py",
 ]
-ignore = [
-    "disnake/ext/mypy_plugin",
-]
 
 # this is one of the diagnostics that aren't enabled by default, even in strict mode
 reportUnnecessaryTypeIgnoreComment = true

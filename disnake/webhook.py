@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from .channel import ForumChannel, MediaChannel, TextChannel
     from .guild import Guild
     from .http import HTTPClient, Response
-    from .message import Attachment, MessageReference, PartialMessage, SharedClientTheme
+    from .message import Attachment, MessageReference, PartialMessage
     from .state import ConnectionState
     from .types.embed import Embed as EmbedPayload
     from .types.interactions import (
@@ -103,14 +103,13 @@ class AsyncWebhookAdapter:
         session: aiohttp.ClientSession,
         *,
         payload: Mapping[str, Any] | None = None,
-        multipart: Sequence[dict[str, Any]] | None = None,
-        files: Sequence[File] | None = None,
+        multipart: Sequence[Mapping[str, Any]] = (),
+        files: Sequence[File] = (),
         reason: str | None = None,
         auth_token: str | None = None,
         params: dict[str, Any] | None = None,
     ) -> Any:
         headers: dict[str, str] = {}
-        files = files or []
         to_send: str | aiohttp.FormData | None = None
         bucket = (route.webhook_id, route.webhook_token)
 
@@ -288,8 +287,8 @@ class AsyncWebhookAdapter:
         *,
         session: aiohttp.ClientSession,
         payload: Mapping[str, Any] | None = None,
-        multipart: Sequence[dict[str, Any]] | None = None,
-        files: Sequence[File] | None = None,
+        multipart: Sequence[Mapping[str, Any]] = (),
+        files: Sequence[File] = (),
         thread_id: int | None = None,
         wait: bool = False,
         with_components: bool = True,
@@ -338,8 +337,8 @@ class AsyncWebhookAdapter:
         *,
         session: aiohttp.ClientSession,
         payload: Mapping[str, Any] | None = None,
-        multipart: Sequence[dict[str, Any]] | None = None,
-        files: Sequence[File] | None = None,
+        multipart: Sequence[Mapping[str, Any]] = (),
+        files: Sequence[File] = (),
         thread_id: int | None = None,
     ) -> Response[MessagePayload]:
         params: dict[str, Any] = {}
@@ -412,7 +411,7 @@ class AsyncWebhookAdapter:
         session: aiohttp.ClientSession,
         type: int,
         data: dict[str, Any] | None = None,
-        files: Sequence[File] | None = None,
+        files: Sequence[File] = (),
     ) -> Response[InteractionCallbackResponsePayload]:
         route = Route(
             "POST",
@@ -457,8 +456,8 @@ class AsyncWebhookAdapter:
         *,
         session: aiohttp.ClientSession,
         payload: Mapping[str, Any] | None = None,
-        multipart: Sequence[dict[str, Any]] | None = None,
-        files: Sequence[File] | None = None,
+        multipart: Sequence[Mapping[str, Any]] = (),
+        files: Sequence[File] = (),
     ) -> Response[MessagePayload]:
         r = Route(
             "PATCH",
@@ -490,8 +489,8 @@ PayloadT = TypeVar("PayloadT", bound=dict[str, Any] | None, covariant=True)
 @dataclass(kw_only=True, slots=True)
 class PayloadParameters(Generic[PayloadT]):
     payload: PayloadT
-    multipart: Sequence[dict[str, Any]] | None
-    files: Sequence[File] | None
+    multipart: Sequence[dict[str, Any]] = ()
+    files: Sequence[File] = ()
 
     def __enter__(self) -> Self:
         return self
@@ -510,16 +509,12 @@ class PayloadParameters(Generic[PayloadT]):
 def handle_message_parameters_dict(
     *,
     content: str | None = MISSING,
-    tts: bool = False,
     nonce: str | int | None = MISSING,
-    ephemeral: bool | None = MISSING,
-    suppress_embeds: bool | None = MISSING,
-    flags: MessageFlags = MISSING,
-    files: File | list[File] = MISSING,
-    attachments: list[Attachment] | None = MISSING,
-    embeds: Embed | list[Embed] = MISSING,
+    flags: MessageFlags = MessageFlags(),  # noqa: B008
+    files: File | Sequence[File] = MISSING,
+    attachments: Sequence[Attachment] | None = MISSING,
+    embeds: Embed | Sequence[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
-    shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
     mention_author: bool | None = None,
@@ -538,7 +533,7 @@ def handle_message_parameters_dict(
     if isinstance(embeds, Embed):
         embeds = [embeds]
 
-    payload = {}
+    payload: dict[str, Any] = {}
     if embeds is not MISSING:
         embed_data: list[EmbedPayload] = []
         embed_files: list[File] = []
@@ -551,7 +546,7 @@ def handle_message_parameters_dict(
         if embed_files:
             if files:
                 # create new list, don't (potentially) modify given files list
-                files = files + embed_files
+                files = [*files, *embed_files]
             else:
                 files = embed_files
 
@@ -559,38 +554,23 @@ def handle_message_parameters_dict(
 
     if content is not MISSING:
         payload["content"] = str(content) if content is not None else None
-    if tts:
-        payload["tts"] = True
     if nonce:
         payload["nonce"] = nonce
 
     # components
 
-    is_v2 = False
     if components is not MISSING:
         if components:
-            payload["components"], is_v2 = normalize_components_to_dict(components)
+            payload["components"], _ = normalize_components_to_dict(components)
         else:
             payload["components"] = []
 
-    # set cv2 flag automatically
-    if is_v2:
-        flags = MessageFlags._from_value(previous_flags if flags is MISSING else flags.value)
-        flags.is_components_v2 = True
     # components v2 cannot be used with other content fields
-    if flags and flags.is_components_v2 and (content or embeds):
+    if flags.is_components_v2 and (content or embeds):
         msg = "Cannot use v2 components with content, or embeds"
         raise ValueError(msg)
 
-    # flags
-
-    if ephemeral not in (None, MISSING) or suppress_embeds not in (None, MISSING):
-        flags = MessageFlags._from_value(previous_flags if flags is MISSING else flags.value)
-        if suppress_embeds not in (None, MISSING):
-            flags.suppress_embeds = suppress_embeds
-        if ephemeral not in (None, MISSING):
-            flags.ephemeral = ephemeral
-    if flags is not MISSING:
+    if flags.value:
         payload["flags"] = flags.value
 
     # allowed mentions
@@ -616,9 +596,6 @@ def handle_message_parameters_dict(
     if attachments is not MISSING:
         payload["attachments"] = [] if attachments is None else [a.to_dict() for a in attachments]
 
-    if shared_client_theme is not MISSING:
-        payload["shared_client_theme"] = shared_client_theme.to_dict()
-
     if reference:
         try:
             payload["message_reference"] = reference.to_message_reference_dict()
@@ -640,22 +617,18 @@ def handle_message_parameters_dict(
     if applied_tags:
         payload["applied_tags"] = [t.id for t in applied_tags]
 
-    return PayloadParameters(payload=payload, multipart=None, files=files or ())
+    return PayloadParameters(payload=payload, files=files)
 
 
 def handle_message_parameters(
     *,
     content: str | None = MISSING,
-    tts: bool = False,
     nonce: str | int | None = MISSING,
-    ephemeral: bool | None = MISSING,
-    suppress_embeds: bool | None = MISSING,
-    flags: MessageFlags = MISSING,
-    files: File | list[File] = MISSING,
-    attachments: list[Attachment] | None = MISSING,
-    embeds: Embed | list[Embed] = MISSING,
+    flags: MessageFlags = MessageFlags(),  # noqa: B008
+    files: File | Sequence[File] = MISSING,
+    attachments: Sequence[Attachment] | None = MISSING,
+    embeds: Embed | Sequence[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
-    shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
     mention_author: bool | None = None,
@@ -671,16 +644,12 @@ def handle_message_parameters(
 ) -> PayloadParameters[dict[str, Any] | None]:
     params = handle_message_parameters_dict(
         content=content,
-        tts=tts,
         nonce=nonce,
-        ephemeral=ephemeral,
-        suppress_embeds=suppress_embeds,
         flags=flags,
         files=files,
         attachments=attachments,
         embeds=embeds,
         components=components,
-        shared_client_theme=shared_client_theme,
         reference=reference,
         allowed_mentions=allowed_mentions,
         mention_author=mention_author,
@@ -1548,12 +1517,9 @@ class Webhook(BaseWebhook):
         *,
         username: str = ...,
         avatar_url: object = ...,
-        tts: bool = ...,
-        ephemeral: bool = ...,
-        suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
-        files: File | list[File] = ...,
-        embeds: Embed | list[Embed] = ...,
+        files: File | Sequence[File] = ...,
+        embeds: Embed | Sequence[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
         thread: Snowflake = ...,
@@ -1569,12 +1535,9 @@ class Webhook(BaseWebhook):
         *,
         username: str = ...,
         avatar_url: object = ...,
-        tts: bool = ...,
-        ephemeral: bool = ...,
-        suppress_embeds: bool = ...,
         flags: MessageFlags = ...,
-        files: File | list[File] = ...,
-        embeds: Embed | list[Embed] = ...,
+        files: File | Sequence[File] = ...,
+        embeds: Embed | Sequence[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
         thread: Snowflake = ...,
@@ -1589,12 +1552,9 @@ class Webhook(BaseWebhook):
         *,
         username: str = MISSING,
         avatar_url: object = MISSING,
-        tts: bool = False,
-        ephemeral: bool = MISSING,
-        suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        files: File | list[File] = MISSING,
-        embeds: Embed | list[Embed] = MISSING,
+        files: File | Sequence[File] = (),
+        embeds: Embed | Sequence[Embed] = (),
         allowed_mentions: AllowedMentions = MISSING,
         components: MessageComponents = MISSING,
         thread: Snowflake = MISSING,
@@ -1739,9 +1699,6 @@ class Webhook(BaseWebhook):
             content = MISSING
 
         application_webhook = self.type is WebhookType.application
-        if ephemeral and not application_webhook:
-            msg = "ephemeral messages can only be sent from application webhooks"
-            raise TypeError(msg)
 
         if application_webhook:
             wait = True
@@ -1758,11 +1715,8 @@ class Webhook(BaseWebhook):
             content=content,
             username=username,
             avatar_url=avatar_url,
-            tts=tts,
             files=files,
             embeds=embeds,
-            ephemeral=ephemeral,
-            suppress_embeds=suppress_embeds,
             flags=flags,
             components=components,
             thread_name=thread_name,
@@ -1842,9 +1796,9 @@ class Webhook(BaseWebhook):
         message_id: int,
         *,
         content: str | None = MISSING,
-        embeds: Embed | list[Embed] = MISSING,
-        files: File | list[File] = MISSING,
-        attachments: list[Attachment] | None = MISSING,
+        embeds: Embed | Sequence[Embed] = MISSING,
+        files: File | Sequence[File] = MISSING,
+        attachments: Sequence[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = None,

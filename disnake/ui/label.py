@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, TypeAlias, cast
 from ..components import Label as LabelComponent
 from ..enums import ComponentType
 from ..utils import copy_doc
-from .item import UIComponent, ensure_ui_component
+from .item import UIComponent
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -85,7 +85,7 @@ class Label(UIComponent):
 
         self.text: str = text
         self.description: str | None = description
-        self.component: LabelChildUIComponent = ensure_ui_component(component)
+        self.component: LabelChildUIComponent = component
 
     # these are reimplemented here to store the value in a separate attribute,
     # since `Label` lazily constructs `_underlying`, unlike most components

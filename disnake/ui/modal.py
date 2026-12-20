@@ -11,8 +11,6 @@ from typing import TYPE_CHECKING, TypeAlias, cast
 
 from ..enums import TextInputStyle
 from ..utils import MISSING
-from .action_row import normalize_components
-from .item import ensure_ui_component
 from .label import Label
 from .text_input import TextInput
 
@@ -94,14 +92,9 @@ class Modal:
         custom_id: str = MISSING,
         timeout: float = 600,
     ) -> None:
-        items = normalize_components(components)
-        if len(items) > 5:
-            msg = "Maximum number of components exceeded."
-            raise ValueError(msg)
-
         self.title: str = title
         self.custom_id: str = os.urandom(16).hex() if custom_id is MISSING else custom_id
-        self.components: list[ModalRootComponent] = list(items)
+        self.components: list[ModalRootComponent] = list(components)
         self.timeout: float = timeout
 
         # function for the modal to remove itself from the store, if any
@@ -115,9 +108,7 @@ class Modal:
             f"components={self.components!r}>"
         )
 
-    def append_component(
-        self, component: ModalTopLevelComponentInput | list[ModalTopLevelComponentInput]
-    ) -> None:
+    def append_component(self, component: ModalTopLevelComponentInput) -> None:
         """Adds one or multiple component(s) to the modal.
 
         Parameters
@@ -140,16 +131,7 @@ class Modal:
         TypeError
             An invalid component object was passed.
         """
-        if not isinstance(component, list):
-            component = [component]
-
-        if len(self.components) + len(component) >= 5:
-            msg = "Maximum number of components exceeded."
-            raise ValueError(msg)
-
-        for c in component:
-            c = ensure_ui_component(c)
-            self.components.append(c)
+        self.components.append(component)
 
     def add_text_input(
         self,

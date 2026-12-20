@@ -9,16 +9,14 @@ import signal
 import sys
 import traceback
 import types
-from collections.abc import Callable, Coroutine, Generator, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import datetime, timedelta
 from errno import ECONNRESET
 from typing import (
     TYPE_CHECKING,
     Any,
-    Literal,
     TypedDict,
     TypeVar,
-    overload,
 )
 
 import aiohttp
@@ -29,43 +27,34 @@ from .app_commands import (
     APIMessageCommand,
     APISlashCommand,
     APIUserCommand,
-    ApplicationCommand,
-    GuildApplicationCommandPermissions,
 )
-from .appinfo import AppInfo
 from .backoff import ExponentialBackoff
-from .channel import PartialMessageable, _threaded_channel_factory
+from .channel import PartialMessageable
 from .emoji import Emoji
 from .enums import ApplicationCommandType, ChannelType, Event, Status
 from .errors import (
     ConnectionClosed,
     GatewayNotFound,
     HTTPException,
-    InvalidData,
     PrivilegedIntentsRequired,
     SessionStartLimitReached,
 )
-from .flags import ApplicationFlags, Intents, MemberCacheFlags
+from .flags import Intents, MemberCacheFlags
 from .gateway import DiscordWebSocket, GatewayParams, ReconnectWebSocket
 from .guild import Guild
 from .http import HTTPClient
 from .i18n import LocalizationProtocol, LocalizationStore
 from .mentions import AllowedMentions
-from .object import Object
 from .state import ConnectionState
-from .threads import Thread
-from .user import ClientUser, User
+from .user import ClientUser
 from .utils import MISSING
-from .webhook import Webhook
 
 if TYPE_CHECKING:
     from typing_extensions import NotRequired
 
-    from .abc import GuildChannel, PrivateChannel, Snowflake, SnowflakeTime
-    from .app_commands import APIApplicationCommand, MessageCommand, SlashCommand, UserCommand
+    from .abc import PrivateChannel
+    from .app_commands import APIApplicationCommand
     from .asset import AssetBytes
-    from .channel import DMChannel
-    from .member import Member
     from .message import Message
     from .types.gateway import SessionStartLimit as SessionStartLimitPayload
 
@@ -194,9 +183,6 @@ class Client:
         The :class:`asyncio.AbstractEventLoop` to use for asynchronous operations.
         Defaults to :data:`None`, in which case the current event loop is
         used, or a new loop is created if there is none.
-    asyncio_debug: :class:`bool`
-        Whether to enable asyncio debugging when the client starts.
-        Defaults to False.
     connector: :class:`aiohttp.BaseConnector` | :data:`None`
         The connector to use for connection pooling.
     proxy: :class:`str` | :data:`None`
@@ -312,7 +298,7 @@ class Client:
 
     Attributes
     ----------
-    ws
+    ws:
         The websocket gateway the client is currently connected to. Could be :data:`None`.
     loop: :class:`asyncio.AbstractEventLoop`
         The event loop that the client uses for asynchronous operations.
@@ -331,7 +317,6 @@ class Client:
     def __init__(
         self,
         *,
-        asyncio_debug: bool = False,
         loop: asyncio.AbstractEventLoop | None = None,
         shard_id: int | None = None,
         shard_count: int | None = None,
@@ -363,7 +348,6 @@ class Client:
         else:
             self.loop: asyncio.AbstractEventLoop = loop
 
-        self.loop.set_debug(asyncio_debug)
         self._listeners: dict[str, list[tuple[asyncio.Future, Callable[..., bool]]]] = {}
         self.session_start_limit: SessionStartLimit | None = None
 
@@ -474,44 +458,6 @@ class Client:
         self._first_connect.set()
 
     @property
-    def latency(self) -> float:
-        """:class:`float`: Measures latency between a HEARTBEAT and a HEARTBEAT_ACK in seconds.
-
-        This could be referred to as the Discord WebSocket protocol latency.
-        """
-        ws = self.ws
-        return float("nan") if not ws else ws.latency
-
-    def is_ws_ratelimited(self) -> bool:
-        """Whether the websocket is currently rate limited.
-
-        This can be useful to know when deciding whether you should query members
-        using HTTP or via the gateway.
-
-        .. versionadded:: 1.6
-
-        :return type: :class:`bool`
-        """
-        if self.ws:
-            return self.ws.is_ratelimited()
-        return False
-
-    @property
-    def user(self) -> ClientUser:
-        """:class:`.ClientUser` | :data:`None`: Represents the connected client. :data:`None` if not logged in."""
-        return self._connection.user
-
-    @property
-    def guilds(self) -> list[Guild]:
-        r""":class:`list`\[:class:`.Guild`]: The guilds that the connected client is a member of."""
-        return self._connection.guilds
-
-    @property
-    def emojis(self) -> list[Emoji]:
-        r""":class:`list`\[:class:`.Emoji`]: The emojis that the connected client has."""
-        return self._connection.emojis
-
-    @property
     def cached_messages(self) -> Sequence[Message]:
         r""":class:`~collections.abc.Sequence`\[:class:`.Message`]: Read-only list of messages the connected client has cached.
 
@@ -529,26 +475,6 @@ class Client:
             on how Discord deals with private channels.
         """
         return self._connection.private_channels
-
-    @property
-    def application_id(self) -> int:
-        """:class:`int` | :data:`None`: The client's application ID.
-
-        If this is not passed via ``__init__`` then this is retrieved
-        through the gateway when an event contains the data. Usually
-        after :func:`~disnake.on_connect` is called.
-
-        .. versionadded:: 2.0
-        """
-        return self._connection.application_id  # pyright: ignore[reportReturnType]
-
-    @property
-    def application_flags(self) -> ApplicationFlags:
-        """:class:`~disnake.ApplicationFlags`: The client's application flags.
-
-        .. versionadded:: 2.0
-        """
-        return self._connection.application_flags
 
     @property
     def global_application_commands(self) -> list[APIApplicationCommand]:
@@ -596,50 +522,6 @@ class Client:
             The corresponding message.
         """
         return utils.get(self.cached_messages, id=id)
-
-    @overload
-    async def get_or_fetch_user(
-        self, user_id: int, *, strict: Literal[False] = ...
-    ) -> User | None: ...
-
-    @overload
-    async def get_or_fetch_user(self, user_id: int, *, strict: Literal[True]) -> User: ...
-
-    async def get_or_fetch_user(self, user_id: int, *, strict: bool = False) -> User | None:
-        """|coro|
-
-        Tries to get the user from the cache. If it fails,
-        fetches the user from the API.
-
-        This only propagates exceptions when the ``strict`` parameter is enabled.
-
-        Parameters
-        ----------
-        user_id: :class:`int`
-            The ID to search for.
-        strict: :class:`bool`
-            Whether to propagate exceptions from :func:`fetch_user`
-            instead of returning :data:`None` in case of failure
-            (e.g. if the user wasn't found).
-            Defaults to ``False``.
-
-        Returns
-        -------
-        :class:`~disnake.User` | :data:`None`
-            The user with the given ID, or :data:`None` if not found and ``strict`` is set to ``False``.
-        """
-        user = self.get_user(user_id)
-        if user is not None:
-            return user
-        try:
-            user = await self.fetch_user(user_id)
-        except Exception:
-            if strict:
-                raise
-            return None
-        return user
-
-    getch_user = get_or_fetch_user
 
     def is_ready(self) -> bool:
         """Whether the client's internal cache is ready for use.
@@ -1261,30 +1143,11 @@ class Client:
         return Status.online
 
     @status.setter
-    def status(self, value) -> None:
+    def status(self, value: Status) -> None:
         if value is Status.offline:
             self._connection._status = "invisible"
-        elif isinstance(value, Status):
+        else:
             self._connection._status = str(value)
-        else:
-            msg = "status must derive from Status."
-            raise TypeError(msg)
-
-    @property
-    def allowed_mentions(self) -> AllowedMentions | None:
-        """:class:`~disnake.AllowedMentions` | :data:`None`: The allowed mention configuration.
-
-        .. versionadded:: 1.4
-        """
-        return self._connection.allowed_mentions
-
-    @allowed_mentions.setter
-    def allowed_mentions(self, value: AllowedMentions | None) -> None:
-        if value is None or isinstance(value, AllowedMentions):
-            self._connection.allowed_mentions = value
-        else:
-            msg = f"allowed_mentions must be AllowedMentions not {value.__class__!r}"
-            raise TypeError(msg)
 
     @property
     def intents(self) -> Intents:
@@ -1295,26 +1158,6 @@ class Client:
         return self._connection.intents
 
     # helpers/getters
-
-    @property
-    def users(self) -> list[User]:
-        r""":class:`list`\[:class:`~disnake.User`]: Returns a list of all the users the bot can see."""
-        return list(self._connection._users.values())
-
-    def get_channel(self, id: int, /) -> GuildChannel | Thread | PrivateChannel | None:
-        """Returns a channel or thread with the given ID.
-
-        Parameters
-        ----------
-        id: :class:`int`
-            The ID to search for.
-
-        Returns
-        -------
-        :class:`.abc.GuildChannel` | :class:`.Thread` | :class:`.abc.PrivateChannel` | :data:`None`
-            The returned channel or :data:`None` if not found.
-        """
-        return self._connection.get_channel(id)
 
     def get_partial_messageable(
         self, id: int, *, type: ChannelType | None = None
@@ -1354,76 +1197,6 @@ class Client:
             The guild or :data:`None` if not found.
         """
         return self._connection._get_guild(id)
-
-    def get_user(self, id: int, /) -> User | None:
-        """Returns a user with the given ID.
-
-        Parameters
-        ----------
-        id: :class:`int`
-            The ID to search for.
-
-        Returns
-        -------
-        :class:`~disnake.User` | :data:`None`
-            The user or :data:`None` if not found.
-        """
-        return self._connection.get_user(id)
-
-    def get_emoji(self, id: int, /) -> Emoji | None:
-        """Returns an emoji with the given ID.
-
-        Parameters
-        ----------
-        id: :class:`int`
-            The ID to search for.
-
-        Returns
-        -------
-        :class:`.Emoji` | :data:`None`
-            The custom emoji or :data:`None` if not found.
-        """
-        return self._connection.get_emoji(id)
-
-    def get_all_channels(self) -> Generator[GuildChannel]:
-        """A generator that retrieves every :class:`.abc.GuildChannel` the client can 'access'.
-
-        This is equivalent to: ::
-
-            for guild in client.guilds:
-                for channel in guild.channels:
-                    yield channel
-
-        .. note::
-
-            Just because you receive a :class:`.abc.GuildChannel` does not mean that
-            you can communicate in said channel. :meth:`.abc.GuildChannel.permissions_for` should
-            be used for that.
-
-        Yields
-        ------
-        :class:`.abc.GuildChannel`
-            A channel the client can 'access'.
-        """
-        for guild in self.guilds:
-            yield from guild.channels
-
-    def get_all_members(self) -> Generator[Member]:
-        """Returns a generator with every :class:`.Member` the client can see.
-
-        This is equivalent to: ::
-
-            for guild in client.guilds:
-                for member in guild.members:
-                    yield member
-
-        Yields
-        ------
-        :class:`.Member`
-            A member the client can see.
-        """
-        for guild in self.guilds:
-            yield from guild.members
 
     def get_guild_application_commands(self, guild_id: int) -> list[APIApplicationCommand]:
         r"""Returns a list of all application commands in the guild with the given ID.
@@ -1728,153 +1501,6 @@ class Client:
         _log.debug("%s has successfully been registered as an event", coro.__name__)
         return coro
 
-    async def change_presence(
-        self,
-        *,
-        activity: BaseActivity | None = None,
-        status: Status | None = None,
-    ) -> None:
-        """|coro|
-
-        Changes the client's presence.
-
-        .. versionchanged:: 2.0
-            Removed the ``afk`` keyword-only parameter.
-
-        .. versionchanged:: 2.6
-            Raises :exc:`TypeError` instead of ``InvalidArgument``.
-
-        Example
-        ---------
-
-        .. code-block:: python3
-
-            game = disnake.Game("with the API")
-            await client.change_presence(status=disnake.Status.idle, activity=game)
-
-        Parameters
-        ----------
-        activity: :class:`.BaseActivity` | :data:`None`
-            The activity being done. :data:`None` if no currently active activity is done.
-        status: :class:`.Status` | :data:`None`
-            Indicates what status to change to. If :data:`None`, then
-            :attr:`.Status.online` is used.
-
-        Raises
-        ------
-        TypeError
-            If the ``activity`` parameter is not the proper type.
-        """
-        if status is None:
-            status_str = "online"
-            status = Status.online
-        elif status is Status.offline:
-            status_str = "invisible"
-            status = Status.offline
-        else:
-            status_str = str(status)
-
-        await self.ws.change_presence(activity=activity, status=status_str)
-
-        activities = () if activity is None else (activity,)
-        for guild in self._connection.guilds:
-            me = guild.me
-            if me is None:  # pyright: ignore[reportUnnecessaryComparison]
-                # may happen if guild is unavailable
-                continue
-
-            # Member.activities is typehinted as tuple[ActivityType, ...], we may be setting it as tuple[BaseActivity, ...]
-            me.activities = activities  # pyright: ignore[reportAttributeAccessIssue]
-            me.status = status
-
-    # Guild stuff
-
-    async def fetch_guild(self, guild_id: int, /, *, with_counts: bool = True) -> Guild:
-        """|coro|
-
-        Retrieves a :class:`.Guild` from the given ID.
-
-        .. note::
-
-            Using this, you will **not** receive :attr:`.Guild.channels`, :attr:`.Guild.members`,
-            :attr:`.Member.activity` and :attr:`.Member.voice` per :class:`.Member`.
-
-        .. note::
-
-            This method is an API call. For general usage, consider :meth:`get_guild` instead.
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild to retrieve.
-        with_counts: :class:`bool`
-            Whether to include approximate member and presence counts for the guild.
-            Defaults to ``True``.
-
-            .. versionadded:: 2.10
-
-        Raises
-        ------
-        Forbidden
-            You do not have access to the guild.
-        HTTPException
-            Retrieving the guild failed.
-
-        Returns
-        -------
-        :class:`.Guild`
-            The guild from the given ID.
-        """
-        data = await self.http.get_guild(guild_id, with_counts=with_counts)
-        return Guild(data=data, state=self._connection)
-
-    # Miscellaneous stuff
-
-    async def application_info(self) -> AppInfo:
-        """|coro|
-
-        Retrieves the bot's application information.
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the information failed somehow.
-
-        Returns
-        -------
-        :class:`.AppInfo`
-            The bot's application information.
-        """
-        data = await self.http.application_info()
-        return AppInfo(self._connection, data)
-
-    async def fetch_application_emoji(self, emoji_id: int, /) -> Emoji:
-        """|coro|
-
-        Retrieves an application level :class:`~disnake.Emoji` based on its ID.
-
-        .. versionadded:: 2.12
-
-        Parameters
-        ----------
-        emoji_id: :class:`int`
-            The ID of the emoji to retrieve.
-
-        Raises
-        ------
-        NotFound
-            The app emoji couldn't be found.
-        HTTPException
-            An error occurred fetching the app emoji.
-
-        Returns
-        -------
-        :class:`.Emoji`
-            The application emoji you requested.
-        """
-        data = await self.http.get_app_emoji(self.application_id, emoji_id)
-        return Emoji(guild=None, state=self._connection, data=data)
-
     async def create_application_emoji(self, *, name: str, image: AssetBytes) -> Emoji:
         """|coro|
 
@@ -1906,570 +1532,9 @@ class Client:
         :class:`.Emoji`
             The newly created application emoji.
         """
+        assert self._connection.application_id is not None
         img = await utils._assetbytes_to_base64_data(image)
-        data = await self.http.create_app_emoji(self.application_id, name=name, image=img)
-        return Emoji(guild=None, state=self._connection, data=data)
-
-    async def fetch_application_emojis(self) -> list[Emoji]:
-        r"""|coro|
-
-        Retrieves all the :class:`.Emoji` of the application.
-
-        ..  versionadded:: 2.12
-
-        Raises
-        ------
-        HTTPException
-            An error occurred fetching the app emojis.
-
-        Returns
-        -------
-        :class:`list`\[:class:`.Emoji`]
-            The list of application emojis you requested.
-        """
-        data = await self.http.get_all_app_emojis(self.application_id)
-        return [
-            Emoji(guild=None, state=self._connection, data=emoji_data)
-            for emoji_data in data["items"]
-        ]
-
-    async def fetch_user(self, user_id: int, /) -> User:
-        """|coro|
-
-        Retrieves a :class:`~disnake.User` based on their ID.
-        You do not have to share any guilds with the user to get this information,
-        however many operations do require that you do.
-
-        .. note::
-
-            This method is an API call. If you have :attr:`disnake.Intents.members` and member cache enabled, consider :meth:`get_user` instead.
-
-        Parameters
-        ----------
-        user_id: :class:`int`
-            The ID of the user to retrieve.
-
-        Raises
-        ------
-        NotFound
-            A user with this ID does not exist.
-        HTTPException
-            Retrieving the user failed.
-
-        Returns
-        -------
-        :class:`~disnake.User`
-            The user you requested.
-        """
-        data = await self.http.get_user(user_id)
-        return User(state=self._connection, data=data)
-
-    async def fetch_channel(
-        self,
-        channel_id: int,
-        /,
-    ) -> GuildChannel | PrivateChannel | Thread:
-        """|coro|
-
-        Retrieves a :class:`.abc.GuildChannel`, :class:`.abc.PrivateChannel`, or :class:`.Thread` with the specified ID.
-
-        .. note::
-
-            This method is an API call. For general usage, consider :meth:`get_channel` instead.
-
-        .. versionadded:: 1.2
-
-        Parameters
-        ----------
-        channel_id: :class:`int`
-            The ID of the channel to retrieve.
-
-        Raises
-        ------
-        InvalidData
-            An unknown channel type was received from Discord.
-        HTTPException
-            Retrieving the channel failed.
-        NotFound
-            Invalid Channel ID.
-        Forbidden
-            You do not have permission to fetch this channel.
-
-        Returns
-        -------
-        :class:`.abc.GuildChannel` | :class:`.abc.PrivateChannel` | :class:`.Thread`
-            The channel from the ID.
-        """
-        data = await self.http.get_channel(channel_id)
-
-        factory, ch_type = _threaded_channel_factory(data["type"])
-        if factory is None:
-            raise InvalidData("Unknown channel type {type} for channel ID {id}.".format_map(data))
-
-        if ch_type in (ChannelType.group, ChannelType.private):
-            # the factory will be a DMChannel or GroupChannel here
-            channel = factory(
-                me=self.user,  # pyright: ignore[reportCallIssue]
-                data=data,  # pyright: ignore[reportArgumentType]
-                state=self._connection,
-            )
-        else:
-            # the factory can't be a DMChannel or GroupChannel here
-            guild_id = int(data["guild_id"])  # pyright: ignore[reportGeneralTypeIssues]
-            guild = self.get_guild(guild_id) or Object(id=guild_id)
-            # GuildChannels expect a Guild, we may be passing an Object
-            channel = factory(  # pyright: ignore[reportCallIssue]
-                guild=guild,  # pyright: ignore[reportArgumentType, reportCallIssue]
-                data=data,  # pyright: ignore[reportArgumentType]
-                state=self._connection,
-            )
-
-        return channel
-
-    async def fetch_webhook(self, webhook_id: int, /) -> Webhook:
-        """|coro|
-
-        Retrieves a :class:`.Webhook` with the given ID.
-
-        Parameters
-        ----------
-        webhook_id: :class:`int`
-            The ID of the webhook to retrieve.
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the webhook failed.
-        NotFound
-            Invalid webhook ID.
-        Forbidden
-            You do not have permission to fetch this webhook.
-
-        Returns
-        -------
-        :class:`.Webhook`
-            The webhook you requested.
-        """
-        data = await self.http.get_webhook(webhook_id)
-        return Webhook.from_state(data, state=self._connection)
-
-    async def create_dm(self, user: Snowflake) -> DMChannel:
-        """|coro|
-
-        Creates a :class:`.DMChannel` with the given user.
-
-        This should be rarely called, as this is done transparently for most
-        people.
-
-        .. versionadded:: 2.0
-
-        Parameters
-        ----------
-        user: :class:`~disnake.abc.Snowflake`
-            The user to create a DM with.
-
-        Returns
-        -------
-        :class:`.DMChannel`
-            The channel that was created.
-        """
-        state = self._connection
-        found = state._get_private_channel_by_user(user.id)
-        if found:
-            return found
-
-        data = await state.http.start_private_message(user.id)
-        return state.add_dm_channel(data)
-
-    # Application commands (global)
-
-    async def fetch_global_commands(
-        self,
-        *,
-        with_localizations: bool = True,
-    ) -> list[APIApplicationCommand]:
-        r"""|coro|
-
-        Retrieves a list of global application commands.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        with_localizations: :class:`bool`
-            Whether to include localizations in the response. Defaults to ``True``.
-
-            .. versionadded:: 2.5
-
-        Returns
-        -------
-        :class:`list`\[:class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`]
-            A list of application commands.
-        """
-        return await self._connection.fetch_global_commands(with_localizations=with_localizations)
-
-    async def fetch_global_command(self, command_id: int) -> APIApplicationCommand:
-        """|coro|
-
-        Retrieves a global application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        command_id: :class:`int`
-            The ID of the command to retrieve.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The requested application command.
-        """
-        return await self._connection.fetch_global_command(command_id)
-
-    @overload
-    async def create_global_command(self, application_command: SlashCommand) -> APISlashCommand: ...
-
-    @overload
-    async def create_global_command(self, application_command: UserCommand) -> APIUserCommand: ...
-
-    @overload
-    async def create_global_command(
-        self, application_command: MessageCommand
-    ) -> APIMessageCommand: ...
-
-    @overload
-    async def create_global_command(
-        self, application_command: ApplicationCommand
-    ) -> APIApplicationCommand: ...
-
-    async def create_global_command(
-        self, application_command: ApplicationCommand
-    ) -> APIApplicationCommand:
-        """|coro|
-
-        Creates a global application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        application_command: :class:`.ApplicationCommand`
-            An object representing the application command to create.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The application command that was created.
-        """
-        application_command.localize(self.i18n)
-        return await self._connection.create_global_command(application_command)
-
-    @overload
-    async def edit_global_command(
-        self, command_id: int, new_command: SlashCommand
-    ) -> APISlashCommand: ...
-
-    @overload
-    async def edit_global_command(
-        self, command_id: int, new_command: UserCommand
-    ) -> APIUserCommand: ...
-
-    @overload
-    async def edit_global_command(
-        self, command_id: int, new_command: MessageCommand
-    ) -> APIMessageCommand: ...
-
-    @overload
-    async def edit_global_command(
-        self, command_id: int, new_command: ApplicationCommand
-    ) -> APIApplicationCommand: ...
-
-    async def edit_global_command(
-        self, command_id: int, new_command: ApplicationCommand
-    ) -> APIApplicationCommand:
-        """|coro|
-
-        Edits a global application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        command_id: :class:`int`
-            The ID of the application command to edit.
-        new_command: :class:`.ApplicationCommand`
-            An object representing the edited application command.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The edited application command.
-        """
-        new_command.localize(self.i18n)
-        return await self._connection.edit_global_command(command_id, new_command)
-
-    async def delete_global_command(self, command_id: int) -> None:
-        """|coro|
-
-        Deletes a global application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        command_id: :class:`int`
-            The ID of the application command to delete.
-        """
-        await self._connection.delete_global_command(command_id)
-
-    async def bulk_overwrite_global_commands(
-        self, application_commands: list[ApplicationCommand]
-    ) -> list[APIApplicationCommand]:
-        r"""|coro|
-
-        Overwrites several global application commands in one API request.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        application_commands: :class:`list`\[:class:`.ApplicationCommand`]
-            A list of application commands to insert instead of the existing commands.
-
-        Returns
-        -------
-        :class:`list`\[:class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`]
-            A list of registered application commands.
-        """
-        for cmd in application_commands:
-            cmd.localize(self.i18n)
-        return await self._connection.bulk_overwrite_global_commands(application_commands)
-
-    # Application commands (guild)
-
-    async def fetch_guild_commands(
-        self,
-        guild_id: int,
-        *,
-        with_localizations: bool = True,
-    ) -> list[APIApplicationCommand]:
-        r"""|coro|
-
-        Retrieves a list of guild application commands.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild to fetch commands from.
-        with_localizations: :class:`bool`
-            Whether to include localizations in the response. Defaults to ``True``.
-
-            .. versionadded:: 2.5
-
-        Returns
-        -------
-        :class:`list`\[:class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`]
-            A list of application commands.
-        """
-        return await self._connection.fetch_guild_commands(
-            guild_id, with_localizations=with_localizations
+        data = await self.http.create_app_emoji(
+            app_id=self._connection.application_id, name=name, image=img
         )
-
-    async def fetch_guild_command(self, guild_id: int, command_id: int) -> APIApplicationCommand:
-        """|coro|
-
-        Retrieves a guild application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild to fetch command from.
-        command_id: :class:`int`
-            The ID of the application command to retrieve.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The requested application command.
-        """
-        return await self._connection.fetch_guild_command(guild_id, command_id)
-
-    @overload
-    async def create_guild_command(
-        self, guild_id: int, application_command: SlashCommand
-    ) -> APISlashCommand: ...
-
-    @overload
-    async def create_guild_command(
-        self, guild_id: int, application_command: UserCommand
-    ) -> APIUserCommand: ...
-
-    @overload
-    async def create_guild_command(
-        self, guild_id: int, application_command: MessageCommand
-    ) -> APIMessageCommand: ...
-
-    @overload
-    async def create_guild_command(
-        self, guild_id: int, application_command: ApplicationCommand
-    ) -> APIApplicationCommand: ...
-
-    async def create_guild_command(
-        self, guild_id: int, application_command: ApplicationCommand
-    ) -> APIApplicationCommand:
-        """|coro|
-
-        Creates a guild application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild where the application command should be created.
-        application_command: :class:`.ApplicationCommand`
-            The application command.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The newly created application command.
-        """
-        application_command.localize(self.i18n)
-        return await self._connection.create_guild_command(guild_id, application_command)
-
-    @overload
-    async def edit_guild_command(
-        self, guild_id: int, command_id: int, new_command: SlashCommand
-    ) -> APISlashCommand: ...
-
-    @overload
-    async def edit_guild_command(
-        self, guild_id: int, command_id: int, new_command: UserCommand
-    ) -> APIUserCommand: ...
-
-    @overload
-    async def edit_guild_command(
-        self, guild_id: int, command_id: int, new_command: MessageCommand
-    ) -> APIMessageCommand: ...
-
-    @overload
-    async def edit_guild_command(
-        self, guild_id: int, command_id: int, new_command: ApplicationCommand
-    ) -> APIApplicationCommand: ...
-
-    async def edit_guild_command(
-        self, guild_id: int, command_id: int, new_command: ApplicationCommand
-    ) -> APIApplicationCommand:
-        """|coro|
-
-        Edits a guild application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild where the application command should be edited.
-        command_id: :class:`int`
-            The ID of the application command to edit.
-        new_command: :class:`.ApplicationCommand`
-            An object representing the edited application command.
-
-        Returns
-        -------
-        :class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`
-            The newly edited application command.
-        """
-        new_command.localize(self.i18n)
-        return await self._connection.edit_guild_command(guild_id, command_id, new_command)
-
-    async def delete_guild_command(self, guild_id: int, command_id: int) -> None:
-        """|coro|
-
-        Deletes a guild application command.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild where the application command should be deleted.
-        command_id: :class:`int`
-            The ID of the application command to delete.
-        """
-        await self._connection.delete_guild_command(guild_id, command_id)
-
-    async def bulk_overwrite_guild_commands(
-        self, guild_id: int, application_commands: list[ApplicationCommand]
-    ) -> list[APIApplicationCommand]:
-        r"""|coro|
-
-        Overwrites several guild application commands in one API request.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild where the application commands should be overwritten.
-        application_commands: :class:`list`\[:class:`.ApplicationCommand`]
-            A list of application commands to insert instead of the existing commands.
-
-        Returns
-        -------
-        :class:`list`\[:class:`.APIUserCommand` | :class:`.APIMessageCommand` | :class:`.APISlashCommand`]
-            A list of registered application commands.
-        """
-        for cmd in application_commands:
-            cmd.localize(self.i18n)
-        return await self._connection.bulk_overwrite_guild_commands(guild_id, application_commands)
-
-    # Application command permissions
-
-    async def bulk_fetch_command_permissions(
-        self, guild_id: int
-    ) -> list[GuildApplicationCommandPermissions]:
-        """|coro|
-
-        Retrieves a list of :class:`.GuildApplicationCommandPermissions` configured for the guild with the given ID.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild to inspect.
-        """
-        return await self._connection.bulk_fetch_command_permissions(guild_id)
-
-    async def fetch_command_permissions(
-        self, guild_id: int, command_id: int
-    ) -> GuildApplicationCommandPermissions:
-        """|coro|
-
-        Retrieves :class:`.GuildApplicationCommandPermissions` for a specific application command in the guild with the given ID.
-
-        .. versionadded:: 2.1
-
-        Parameters
-        ----------
-        guild_id: :class:`int`
-            The ID of the guild to inspect.
-        command_id: :class:`int`
-            The ID of the application command, or the application ID to fetch application-wide permissions.
-
-            .. versionchanged:: 2.5
-                Can now also fetch application-wide permissions.
-
-        Returns
-        -------
-        :class:`.GuildApplicationCommandPermissions`
-            The permissions configured for the specified application command.
-        """
-        return await self._connection.fetch_command_permissions(guild_id, command_id)
+        return Emoji(guild=None, state=self._connection, data=data)

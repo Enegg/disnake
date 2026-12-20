@@ -16,7 +16,7 @@ from disnake.app_commands import Option, SlashCommand
 from disnake.enums import OptionType
 from disnake.flags import ApplicationInstallTypes, InteractionContextTypes
 from disnake.i18n import Localized
-from disnake.interactions import ApplicationCommandInteraction
+from disnake.interactions import CommandInteraction
 from disnake.permissions import Permissions
 
 from .base_core import InvokableApplicationCommand
@@ -57,7 +57,7 @@ def _autocomplete(
 async def _call_autocompleter(
     self: InvokableSlashCommand | SubCommand,
     param: str,
-    inter: ApplicationCommandInteraction,
+    inter: CommandInteraction,
     user_input: str,
 ) -> Choices | None:
     autocomp = self.autocompleters.get(param)
@@ -345,33 +345,23 @@ class SubCommand(InvokableApplicationCommand):
         return self.option
 
     async def _call_autocompleter(
-        self, param: str, inter: ApplicationCommandInteraction, user_input: str
+        self, param: str, inter: CommandInteraction, user_input: str
     ) -> Choices | None:
         return await _call_autocompleter(self, param, inter, user_input)
 
-    async def invoke(self, inter: ApplicationCommandInteraction, *args: Any, **kwargs: Any) -> None:
+    async def invoke(self, inter: CommandInteraction, *args: Any, **kwargs: Any) -> None:
         for k, v in self.connectors.items():
             if k in kwargs:
                 kwargs[v] = kwargs.pop(k)
 
-        await self.prepare(inter)
-
         try:
             await call_param_func(self.callback, inter, None, **kwargs)
         except CommandError:
-            inter.command_failed = True
             raise
         except asyncio.CancelledError:
-            inter.command_failed = True
             return
         except Exception as exc:
-            inter.command_failed = True
             raise CommandInvokeError(exc) from exc
-        finally:
-            if self._max_concurrency is not None:
-                await self._max_concurrency.release(inter)
-
-            await self.call_after_hooks(inter)
 
     def autocomplete(self, option_name: str) -> Callable[[Callable], Callable]:
         """A decorator that registers an autocomplete function for the specified option.
@@ -514,24 +504,6 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         """
         return ()
 
-    def _ensure_assignment_on_copy(self, other: SlashCommandT) -> SlashCommandT:
-        super()._ensure_assignment_on_copy(other)
-        if self.connectors != other.connectors:
-            other.connectors = self.connectors.copy()
-        if self.autocompleters != other.autocompleters:
-            other.autocompleters = self.autocompleters.copy()
-        if self.children != other.children:
-            other.children = self.children.copy()
-            # update parents...
-            for child in other.children.values():
-                child.parent = other
-        if self.description != other.description and "description" not in other.__original_kwargs__:
-            # Allows overriding the default description cog-wide.
-            other.body.description = self.description
-        if self.options != other.options:
-            other.body.options = self.options
-        return other
-
     @property
     def description(self) -> str:
         """:class:`str`: The slash command's description. Shorthand for :attr:`self.body.description <.SlashCommand.description>`."""
@@ -658,17 +630,12 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         """
         return _autocomplete(self, option_name)
 
-    async def _call_external_error_handlers(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> None:
-        inter.bot.dispatch("slash_command_error", inter, error)
-
     async def _call_autocompleter(
-        self, param: str, inter: ApplicationCommandInteraction, user_input: str
+        self, param: str, inter: CommandInteraction, user_input: str
     ) -> Choices | None:
         return await _call_autocompleter(self, param, inter, user_input)
 
-    async def _call_relevant_autocompleter(self, inter: ApplicationCommandInteraction) -> None:
+    async def _call_relevant_autocompleter(self, inter: CommandInteraction) -> None:
         chain, _ = inter.data._get_chain_and_kwargs()
 
         if len(chain) == 0:
@@ -697,7 +664,7 @@ class InvokableSlashCommand(InvokableApplicationCommand):
         if choices is not None:
             await inter.response.autocomplete(choices=choices)
 
-    async def invoke_children(self, inter: ApplicationCommandInteraction) -> None:
+    async def invoke_children(self, inter: CommandInteraction) -> None:
         chain, kwargs = inter.data._get_chain_and_kwargs()
 
         if len(chain) == 0:
@@ -717,23 +684,13 @@ class InvokableSlashCommand(InvokableApplicationCommand):
             raise ValueError(msg)
 
         if group is not None:
-            try:
-                await group.invoke(inter)
-            except CommandError as exc:
-                if not await group._call_local_error_handler(inter, exc):
-                    raise
+            await group.invoke(inter)
 
         if subcmd is not None:
-            try:
-                await subcmd.invoke(inter, **kwargs)
-            except CommandError as exc:
-                if not await subcmd._call_local_error_handler(inter, exc):
-                    raise
+            await subcmd.invoke(inter, **kwargs)
 
-    async def invoke(self, inter: ApplicationCommandInteraction) -> None:
-        await self.prepare(inter)
+    async def invoke(self, inter: CommandInteraction) -> None:
         has_children = len(self.children) > 0
-
         try:
             if has_children:
                 await self(inter)
@@ -744,19 +701,11 @@ class InvokableSlashCommand(InvokableApplicationCommand):
                         kwargs[v] = kwargs.pop(k)
                 await call_param_func(self.callback, inter, None, **kwargs)
         except CommandError:
-            inter.command_failed = True
             raise
         except asyncio.CancelledError:
-            inter.command_failed = True
             return
         except Exception as exc:
-            inter.command_failed = True
             raise CommandInvokeError(exc) from exc
-        finally:
-            if self._max_concurrency is not None:
-                await self._max_concurrency.release(inter)
-
-            await self.call_after_hooks(inter)
 
         if has_children:
             await self.invoke_children(inter)
@@ -852,15 +801,6 @@ def slash_command(
     """
 
     def decorator(func: CommandCallback) -> InvokableSlashCommand:
-        if not inspect.iscoroutinefunction(func):
-            msg = f"<{func.__qualname__}> must be a coroutine function"
-            raise TypeError(msg)
-        if hasattr(func, "__command_flag__"):
-            msg = "Callback is already a command."
-            raise TypeError(msg)
-        if guild_ids and not all(isinstance(guild_id, int) for guild_id in guild_ids):
-            msg = "guild_ids must be a sequence of int."
-            raise ValueError(msg)
         return InvokableSlashCommand(
             func,
             name=name,

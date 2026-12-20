@@ -39,7 +39,7 @@ from disnake.app_commands import Option, OptionChoice
 from disnake.channel import _channel_type_factory
 from disnake.enums import ChannelType, OptionType, try_enum_to_int
 from disnake.i18n import Localized
-from disnake.interactions import ApplicationCommandInteraction
+from disnake.interactions import CommandInteraction
 from disnake.utils import get_signature_parameters, get_signature_return, maybe_coroutine
 
 from . import errors
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 
     InjectionCallback: TypeAlias = Callable[P, T]
     AnyAutocompleter: TypeAlias = (
-        Sequence[Any] | Callable[Concatenate[ApplicationCommandInteraction, str, P], Any]
+        Sequence[Any] | Callable[Concatenate[CommandInteraction, str, P], Any]
     )
 
 TypeT = TypeVar("TypeT", bound=type[object])
@@ -527,11 +527,11 @@ class ParamInfo:
 
     def __init__(
         self,
-        default: Any | Callable[[ApplicationCommandInteraction], Any] = ...,
+        default: Any | Callable[[CommandInteraction], Any] = ...,
         *,
         name: LocalizedOptional = None,
         description: LocalizedOptional = None,
-        converter: Callable[[ApplicationCommandInteraction, Any], Any] | None = None,
+        converter: Callable[[CommandInteraction, Any], Any] | None = None,
         convert_default: bool = False,
         autocomplete: AnyAutocompleter | None = None,
         choices: Choices | None = None,
@@ -655,7 +655,7 @@ class ParamInfo:
         args = ", ".join(f"{k}={'...' if v is ... else repr(v)}" for k, v in vars(self).items())
         return f"{self.__class__.__name__}({args})"
 
-    async def get_default(self, inter: ApplicationCommandInteraction) -> Any:
+    async def get_default(self, inter: CommandInteraction) -> Any:
         """Gets the default for an interaction."""
         default = self.default
         if callable(self.default):
@@ -669,7 +669,7 @@ class ParamInfo:
 
         return default
 
-    async def verify_type(self, inter: ApplicationCommandInteraction, argument: Any) -> Any:
+    async def verify_type(self, inter: CommandInteraction, argument: Any) -> Any:
         """Check if the type of an argument is correct and possibly raise if it's not."""
         if self.discord_type not in _VERIFY_TYPES:
             return argument
@@ -687,7 +687,7 @@ class ParamInfo:
 
         return argument
 
-    async def convert_argument(self, inter: ApplicationCommandInteraction, argument: Any) -> Any:
+    async def convert_argument(self, inter: CommandInteraction, argument: Any) -> Any:
         """Convert a value if a converter is given."""
         if self.large:
             try:
@@ -959,7 +959,7 @@ def isolate_self(
 
     if parametersl:
         annot = parametersl[0].annotation
-        if issubclass_(annot, ApplicationCommandInteraction) or annot is inspect.Parameter.empty:
+        if issubclass_(annot, CommandInteraction) or annot is inspect.Parameter.empty:
             inter_param = parameters.pop(parametersl[0].name)
 
     return inter_param, parameters
@@ -994,7 +994,7 @@ def collect_params(
             injections[parameter.name] = default
         elif parameter.annotation in Injection._registered:
             injections[parameter.name] = Injection._registered[parameter.annotation]
-        elif issubclass_(parameter.annotation, ApplicationCommandInteraction):
+        elif issubclass_(parameter.annotation, CommandInteraction):
             if inter_param is None:
                 inter_param = parameter
             else:
@@ -1023,7 +1023,7 @@ def collect_nested_params(function: Callable[..., Any]) -> list[ParamInfo]:
 
 
 def format_kwargs(
-    interaction: ApplicationCommandInteraction,
+    interaction: CommandInteraction,
     inter_param: str | None = None,
     /,
     *args: Any,
@@ -1042,7 +1042,7 @@ def format_kwargs(
 
 async def run_injections(
     injections: dict[str, Injection],
-    interaction: ApplicationCommandInteraction,
+    interaction: CommandInteraction,
     /,
     *args: Any,
     **kwargs: Any,
@@ -1058,7 +1058,7 @@ async def run_injections(
 
 async def call_param_func(
     function: Callable[..., T],
-    interaction: ApplicationCommandInteraction,
+    interaction: CommandInteraction,
     /,
     *args: Any,
     **kwargs: Any,
@@ -1123,12 +1123,12 @@ def expand_params(command: AnySlashCommand) -> list[Option]:
 
 @overload
 def Param(
-    default: Any | Callable[[ApplicationCommandInteraction], Any] = ...,
+    default: Any | Callable[[CommandInteraction], Any] = ...,
     *,
     name: LocalizedOptional = None,
     description: LocalizedOptional = None,
     choices: Choices | None = None,
-    converter: Callable[[ApplicationCommandInteraction, Any], Any] | None = None,
+    converter: Callable[[CommandInteraction, Any], Any] | None = None,
     convert_defaults: bool = False,
     autocomplete: AnyAutocompleter | None = None,
     channel_types: list[ChannelType] | None = None,
@@ -1146,12 +1146,12 @@ def Param(
 # same as above, but with min_value/max_value instead of gt/ge/lt/le
 @overload
 def Param(
-    default: Any | Callable[[ApplicationCommandInteraction[BotT]], Any] = ...,
+    default: Any | Callable[[CommandInteraction], Any] = ...,
     *,
     name: LocalizedOptional = None,
     description: LocalizedOptional = None,
     choices: Choices | None = None,
-    converter: Callable[[ApplicationCommandInteraction[BotT], Any], Any] | None = None,
+    converter: Callable[[CommandInteraction, Any], Any] | None = None,
     convert_defaults: bool = False,
     autocomplete: AnyAutocompleter | None = None,
     channel_types: list[ChannelType] | None = None,
@@ -1170,12 +1170,12 @@ def Param(
     "Use `description`, `converter`, or `autocomplete` respectively instead."
 )
 def Param(
-    default: Any | Callable[[ApplicationCommandInteraction[BotT]], Any] = ...,
+    default: Any | Callable[[CommandInteraction], Any] = ...,
     *,
     name: LocalizedOptional = None,
     desc: LocalizedOptional = None,
     choices: Choices | None = None,
-    conv: Callable[[ApplicationCommandInteraction[BotT], Any], Any] | None = None,
+    conv: Callable[[CommandInteraction, Any], Any] | None = None,
     convert_defaults: bool = False,
     autocomp: AnyAutocompleter | None = None,
     channel_types: list[ChannelType] | None = None,
@@ -1193,12 +1193,12 @@ def Param(
 
 
 def Param(
-    default: Any | Callable[[ApplicationCommandInteraction[BotT]], Any] = ...,
+    default: Any | Callable[[CommandInteraction], Any] = ...,
     *,
     name: LocalizedOptional = None,
     description: LocalizedOptional = None,
     choices: Choices | None = None,
-    converter: Callable[[ApplicationCommandInteraction[BotT], Any], Any] | None = None,
+    converter: Callable[[CommandInteraction, Any], Any] | None = None,
     convert_defaults: bool = False,
     autocomplete: AnyAutocompleter | None = None,
     channel_types: list[ChannelType] | None = None,

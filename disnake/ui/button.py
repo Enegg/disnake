@@ -5,21 +5,22 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, ClassVar
 
+from typing_extensions import Self
+
 from ..components import Button as ButtonComponent
 from ..enums import ButtonStyle, ComponentType
 from ..partial_emoji import PartialEmoji, _EmojiTag
 from ..utils import MISSING
-from .item import WrappedComponent
+from .item import UIComponent
 
 __all__ = ("Button",)
 
-if TYPE_CHECKING:
-    from typing_extensions import Self
 
+if TYPE_CHECKING:
     from ..emoji import Emoji
 
 
-class Button(WrappedComponent):
+class Button(UIComponent):
     """Represents a UI button.
 
     .. versionadded:: 2.0
@@ -114,10 +115,6 @@ class Button(WrappedComponent):
             emoji=emoji,
             sku_id=sku_id,
         )
-
-    @property
-    def width(self) -> int:
-        return 1
 
     @property
     def style(self) -> ButtonStyle:

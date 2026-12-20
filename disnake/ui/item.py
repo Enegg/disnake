@@ -3,25 +3,15 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import Self
 
-__all__ = ("UIComponent", "WrappedComponent")
+__all__ = ("UIComponent",)
 
 if TYPE_CHECKING:
-    from ..components import ActionRowChildComponent, Component
+    from ..components import Component
     from ..enums import ComponentType
-    from ..types.components import ActionRowChildComponent as ActionRowChildComponentPayload
-
-UIComponentT = TypeVar("UIComponentT", bound="UIComponent")
-
-
-def ensure_ui_component(obj: UIComponentT, name: str = "component") -> UIComponentT:
-    if not isinstance(obj, UIComponent):
-        msg = f"{name} should be a valid UI component, got {obj.__class__.__name__}."
-        raise TypeError(msg)
-    return obj
 
 
 class UIComponent(ABC):
@@ -89,34 +79,3 @@ class UIComponent(ABC):
     @classmethod
     def from_component(cls, component: Component, /) -> Self:
         return cls()
-
-
-# Essentially the same as the base `UIComponent`, with the addition of `width`.
-class WrappedComponent(UIComponent):
-    r"""Represents the base UI component that all :class:`ActionRow`\-compatible
-    UI components inherit from.
-
-    This class adds more functionality on top of the :class:`UIComponent` base class,
-    specifically for action rows.
-
-    The following classes implement this ABC:
-
-    - :class:`disnake.ui.Button`
-    - subtypes of :class:`disnake.ui.BaseSelect` (:class:`disnake.ui.ChannelSelect`, :class:`disnake.ui.MentionableSelect`, :class:`disnake.ui.RoleSelect`, :class:`disnake.ui.StringSelect`, :class:`disnake.ui.UserSelect`)
-    - :class:`disnake.ui.TextInput`
-
-    .. versionadded:: 2.4
-    """
-
-    # narrower return types compared to the base type
-    if TYPE_CHECKING:
-
-        @property
-        @abstractmethod
-        def _underlying(self) -> ActionRowChildComponent: ...
-
-        def to_component_dict(self) -> ActionRowChildComponentPayload: ...
-
-    @property
-    @abstractmethod
-    def width(self) -> int: ...

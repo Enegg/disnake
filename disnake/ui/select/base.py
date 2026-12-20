@@ -18,7 +18,7 @@ from ...components import AnySelectMenu, SelectDefaultValue
 from ...enums import ComponentType, SelectDefaultValueType
 from ...object import Object
 from ...utils import MISSING, humanize_list
-from ..item import WrappedComponent
+from ..item import UIComponent
 
 __all__ = ("BaseSelect",)
 
@@ -36,7 +36,7 @@ SelectDefaultValueMultiInputType: TypeAlias = SelectValueT | SelectDefaultValue
 SelectDefaultValueInputType: TypeAlias = SelectDefaultValueMultiInputType[SelectValueT] | Object
 
 
-class BaseSelect(Generic[SelectMenuT, SelectValueT], WrappedComponent, ABC):
+class BaseSelect(Generic[SelectMenuT, SelectValueT], UIComponent, ABC):
     """Represents an abstract UI select menu.
 
     This is usually represented as a drop down menu.
@@ -180,10 +180,6 @@ class BaseSelect(Generic[SelectMenuT, SelectValueT], WrappedComponent, ABC):
     @property
     def values(self) -> list[SelectValueT]:
         return self._selected_values
-
-    @property
-    def width(self) -> int:
-        return 5
 
     def refresh_component(self, component: SelectMenuT) -> None:
         self._underlying = component

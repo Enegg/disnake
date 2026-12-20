@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, SupportsIndex, cast, overload
 
 from typing_extensions import TypeVar
@@ -31,13 +31,7 @@ from ..components import (
     UserSelectMenu as UserSelectComponent,
 )
 from ..enums import ComponentType
-from ._types import (
-    ActionRowChildComponent,
-    MessageComponents,
-    MessageRootComponent,
-    ModalComponents,
-    ModalRootComponent,
-)
+from ._types import ActionRowChildComponent, MessageComponents
 from .button import Button
 from .checkbox import Checkbox
 from .checkbox_group import CheckboxGroup
@@ -94,12 +88,6 @@ class ActionRow(UIComponent):
     either use the action row's methods like :meth:`append_item` (which perform some validation),
     or access the :attr:`.children` list and use its methods directly.
 
-    To handle interactions created by components sent in action rows or entirely independently,
-    event listeners must be used. For buttons and selects, the related events are
-    :func:`disnake.on_button_click` and :func:`disnake.on_dropdown`, respectively. Alternatively,
-    :func:`disnake.on_message_interaction` can be used for either. For modals, the related event is
-    :func:`disnake.on_modal_submit`.
-
     .. versionadded:: 2.4
 
     .. versionchanged:: 2.6
@@ -145,10 +133,6 @@ class ActionRow(UIComponent):
         return len(self.children)
 
     @property
-    def width(self) -> int:
-        return sum(child.width for child in self.children)
-
-    @property
     def _underlying(self) -> ActionRowComponent:
         return ActionRowComponent._raw_construct(
             type=ComponentType.action_row,
@@ -188,53 +172,6 @@ class ActionRow(UIComponent):
     def __iter__(self) -> Iterator[ActionRowChildComponent]:
         return iter(self.children)
 
-    @staticmethod
-    def walk_components(
-        action_rows: Sequence[ActionRow],
-    ) -> Generator[tuple[ActionRow, ActionRowChildComponent]]:
-        r"""Iterate over the components in a sequence of action rows, yielding each
-        individual component together with the action row of which it is a child.
-
-        .. note::
-            This only supports :class:`ActionRow`\s, i.e. no v2 components.
-            See :func:`.ui.walk_components` for a function that supports all component types.
-
-        .. versionadded:: 2.6
-
-        Parameters
-        ----------
-        action_rows: :class:`~collections.abc.Sequence`\[:class:`ActionRow`]
-            The sequence of action rows over which to iterate.
-
-        Yields
-        ------
-        :class:`tuple`\[:class:`ActionRow`, :class:`WrappedComponent`]
-            A tuple containing an action row and a component of that action row.
-        """
-        for row in tuple(action_rows):
-            for component in tuple(row.children):
-                yield row, component
-
-
-@overload
-def normalize_components(
-    components: MessageComponents,
-) -> Sequence[MessageRootComponent]: ...
-@overload
-def normalize_components(
-    components: ModalComponents,
-) -> Sequence[ModalRootComponent]: ...
-def normalize_components(
-    components: MessageComponents | ModalComponents,
-) -> Sequence[MessageRootComponent | ModalRootComponent]:
-    """Wraps consecutive actionrow-compatible components or lists in `ActionRow`s,
-    while respecting the width limit. Other components are returned as-is.
-    """
-    if not isinstance(components, Sequence):
-        components = [components]
-
-    return components
-
 
 def normalize_components_to_dict(
     components: MessageComponents,
@@ -242,14 +179,8 @@ def normalize_components_to_dict(
     """`normalize_components`, but also turns components into dicts.
     Returns ([d1, d2, ...], has_v2_component).
     """
-    component_payloads: list[Mapping[str, Any]] = []
-    is_v2 = False
-
-    for c in normalize_components(components):
-        component_payloads.append(c.to_component_dict())
-        is_v2 |= c.is_v2
-
-    return cast("list[MessageTopLevelComponentPayload]", component_payloads), is_v2
+    component_payloads: list[Mapping[str, Any]] = [c.to_component_dict() for c in components]
+    return cast("list[MessageTopLevelComponentPayload]", component_payloads), False
 
 
 ComponentT = TypeVar("ComponentT", Component, UIComponent)

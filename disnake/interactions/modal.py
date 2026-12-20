@@ -2,17 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Sequence
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    TypeVar,
-)
+from typing import TYPE_CHECKING, Any
 
-from ..components import _SELECT_COMPONENT_TYPE_VALUES
-from ..enums import ComponentType
 from ..message import Message
-from ..utils import cached_slot_property
 from .base import Interaction, InteractionDataResolved
 
 if TYPE_CHECKING:
@@ -21,13 +13,9 @@ if TYPE_CHECKING:
         ModalInteraction as ModalInteractionPayload,
         ModalInteractionComponentData as ModalInteractionComponentDataPayload,
         ModalInteractionData as ModalInteractionDataPayload,
-        ModalInteractionInnerComponentData as ModalInteractionInnerComponentDataPayload,
     )
-    from ..types.snowflake import Snowflake
 
 __all__ = ("ModalInteraction", "ModalInteractionData")
-
-T = TypeVar("T")
 
 
 class ModalInteraction(Interaction):
@@ -128,94 +116,20 @@ class ModalInteraction(Interaction):
         .. versionadded:: 2.5
     """
 
-    __slots__ = ("message", "_cs_values", "_cs_resolved_values", "_cs_text_values")
+    __slots__ = ("message",)
+
+    data: ModalInteractionData
+    message: Message | None
 
     def __init__(self, *, data: ModalInteractionPayload, state: ConnectionState) -> None:
         super().__init__(data=data, state=state)
-        self.data: ModalInteractionData = ModalInteractionData(data=data["data"], parent=self)
+        self.data = ModalInteractionData(data=data["data"], parent=self)
 
         if message_data := data.get("message"):
             message = Message(state=self._state, channel=self.channel, data=message_data)
         else:
             message = None
-        self.message: Message | None = message
-
-    def _walk_components(
-        self,
-        components: Sequence[
-            ModalInteractionComponentDataPayload | ModalInteractionInnerComponentDataPayload
-        ],
-    ) -> Generator[ModalInteractionInnerComponentDataPayload]:
-        for component in components:
-            if component["type"] == ComponentType.action_row.value:
-                yield from self._walk_components(component["components"])
-            elif component["type"] == ComponentType.label.value:
-                yield from self._walk_components([component["component"]])
-            elif component["type"] == ComponentType.text_display.value:
-                continue
-            else:
-                yield component
-
-    def _resolve_values(
-        self, resolve: Callable[[Snowflake, ComponentType], T]
-    ) -> dict[str, str | bool | Sequence[str | T] | None]:
-        values: dict[str, str | bool | Sequence[str | T] | None] = {}
-        for component in self._walk_components(self.data.components):
-            match component["type"]:
-                case (
-                    ComponentType.text_input.value
-                    | ComponentType.radio_group.value
-                    | ComponentType.checkbox.value
-                ):
-                    value = component.get("value")
-                case ComponentType.string_select.value | ComponentType.checkbox_group.value:
-                    value = component.get("values")
-                case t if (
-                    t in _SELECT_COMPONENT_TYPE_VALUES or t == ComponentType.file_upload.value
-                ):
-                    # auto-populated selects or file upload
-                    component_type = ComponentType(component["type"])
-                    value = [resolve(v, component_type) for v in component.get("values") or []]
-                case _:
-                    continue
-            values[component["custom_id"]] = value
-        return values
-
-    @cached_slot_property("_cs_values")
-    def values(self) -> dict[str, Any]:
-        r""":class:`dict`\[:class:`str`, :data:`~typing.Any`]: Returns all raw values the user has entered in the modal.
-
-        This is similar to :attr:`resolved_values`, except the values for e.g. user select menus or
-        file uploads are not resolved to their corresponding objects,
-        and are instead plain snowflakes (i.e. the objects' IDs).
-
-        .. versionadded:: 2.11
-        """
-        return self._resolve_values(lambda id, type: str(id))
-
-    @cached_slot_property("_cs_resolved_values")
-    def resolved_values(self) -> dict[str, Any]:
-        r""":class:`dict`\[:class:`str`, :data:`~typing.Any`]: The (resolved) values the user entered in the modal.
-        This is a dict of the form ``{custom_id: value}``.
-
-        The value type of each item depends on the component associated with that ``custom_id``:
-
-        - :class:`TextInput`: :class:`str` - The value the user entered.
-        - Select Menus: :class:`~collections.abc.Sequence`\[:class:`str` | :class:`Member` | :class:`User` | :class:`Role` | :class:`abc.GuildChannel` | :class:`Thread` | :class:`PartialMessageable`] -
-          The list of the values the user has selected.
-          For select menus of type :attr:`~ComponentType.string_select`, this is equivalent to :attr:`values`;
-          for other select menu types, these are full objects corresponding to the selected entities.
-        - :class:`FileUpload`: :class:`~collections.abc.Sequence`\[:class:`Attachment`] - The list of files the user has uploaded.
-        - :class:`RadioGroup`: :class:`str` | :data:`None` - The :attr:`value <GroupOption>` of the option the user selected,
-          or :data:`None` if the radio group wasn't required and the user didn't select any.
-        - :class:`CheckboxGroup`: :class:`~collections.abc.Sequence`\[:class:`str`] - The :attr:`value <GroupOption>`\s of the options the user selected.
-        - :class:`Checkbox`: :class:`bool` - ``True`` if the user selected the checkbox, ``False`` otherwise.
-
-        .. versionadded:: 2.11
-        """
-        resolved_data = self.data.resolved
-        # we expect the api to only provide valid values; there won't be any messages/attachments here.
-        return self._resolve_values(lambda id, type: resolved_data.get_with_type(id, type, str(id)))
+        self.message = message
 
     @property
     def custom_id(self) -> str:
@@ -245,6 +159,10 @@ class ModalInteractionData(dict[str, Any]):
 
     __slots__ = ("custom_id", "components", "resolved")
 
+    custom_id: str
+    components: list[ModalInteractionComponentDataPayload]
+    resolved: InteractionDataResolved
+
     def __init__(
         self,
         *,
@@ -252,14 +170,12 @@ class ModalInteractionData(dict[str, Any]):
         parent: ModalInteraction,
     ) -> None:
         super().__init__(data)
-        self.custom_id: str = data["custom_id"]
+        self.custom_id = data["custom_id"]
         # This uses stripped-down component dicts, as we only receive
         # partial data from the API, generally only containing `type`, `custom_id`, `id`,
         # and relevant fields like a select's `values`.
-        self.components: list[ModalInteractionComponentDataPayload] = data["components"]
-        self.resolved: InteractionDataResolved = InteractionDataResolved(
-            data=data.get("resolved", {}), parent=parent
-        )
+        self.components = data["components"]
+        self.resolved = InteractionDataResolved(data=data.get("resolved", {}), parent=parent)
 
     def __repr__(self) -> str:
         return f"<ModalInteractionData custom_id={self.custom_id!r} components={self.components!r}>"

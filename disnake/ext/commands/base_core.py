@@ -4,35 +4,33 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import inspect
 from abc import ABC
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias, TypedDict, TypeVar, overload
 
+from disnake import ApplicationCommandType
 from disnake.app_commands import ApplicationCommand
-from disnake.enums import ApplicationCommandType
 from disnake.flags import ApplicationInstallTypes, InteractionContextTypes
 from disnake.permissions import Permissions
 from disnake.utils import (
     _generated,
     _overload_with_permissions,
-    async_all,
 )
 
-from .errors import CheckFailure, CommandError, CommandInvokeError
+from .errors import CommandError, CommandInvokeError
 
 if TYPE_CHECKING:
     from typing import Concatenate
 
     from typing_extensions import ParamSpec, Self, Unpack
 
-    from disnake.interactions import ApplicationCommandInteraction
+    from disnake.interactions import CommandInteraction
 
-    from ._types import AppCheck, Coro, Error, Hook
+    from ._types import AppCheck, Coro
     from .interaction_bot_base import InteractionBotBase
 
     ApplicationCommandInteractionT = TypeVar(
-        "ApplicationCommandInteractionT", bound=ApplicationCommandInteraction, covariant=True
+        "ApplicationCommandInteractionT", bound=CommandInteraction, covariant=True
     )
 
     P = ParamSpec("P")
@@ -59,8 +57,6 @@ __all__ = (
 
 T = TypeVar("T")
 AppCommandT = TypeVar("AppCommandT", bound="InvokableApplicationCommand")
-HookT = TypeVar("HookT", bound="Hook")
-ErrorT = TypeVar("ErrorT", bound="Error")
 
 
 def _get_overridden_method(method):
@@ -166,96 +162,11 @@ class InvokableApplicationCommand(ABC):
         # Annotation parser needs this attribute because body doesn't exist at this moment.
         # We will use this attribute later in order to set the allowed contexts.
         self._guild_only: bool = kwargs.get("guild_only", False)
-        self.extras: dict[str, Any] = kwargs.get("extras") or {}
 
-        if not isinstance(self.name, str):
-            msg = "Name of a command must be a string."
-            raise TypeError(msg)
+        self.checks: list[AppCheck] = kwargs.get("checks", [])
 
-        if "default_permission" in kwargs:
-            msg = (
-                "`default_permission` is deprecated and will always be set to `True`. "
-                "See `default_member_permissions` and `contexts` instead."
-            )
-            raise TypeError(msg)
-
-        # XXX: remove in next major/minor version
-        # the parameter was called `integration_types` in earlier stages of the user apps PR.
-        # since unknown kwargs unfortunately get silently ignored, at least try to warn users
-        # in this specific case
-        if "integration_types" in kwargs:
-            msg = "`integration_types` has been renamed to `install_types`."
-            raise TypeError(msg)
-
-        try:
-            checks = func.__commands_checks__
-            checks.reverse()
-        except AttributeError:
-            checks = kwargs.get("checks", [])
-
-        self.checks: list[AppCheck] = checks
         self.guild_ids: tuple[int, ...] | None = None
         self.auto_sync: bool = True
-
-        self._before_invoke: Hook | None = None
-        self._after_invoke: Hook | None = None
-
-    # this should copy all attributes that can be changed after instantiation via decorators
-    def _ensure_assignment_on_copy(self, other: AppCommandT) -> AppCommandT:
-        other._before_invoke = self._before_invoke
-        other._after_invoke = self._after_invoke
-        if self.checks != other.checks:
-            other.checks = self.checks.copy()
-
-        if (
-            # see https://github.com/DisnakeDev/disnake/pull/678#discussion_r938113624:
-            # if these are not equal, then either `self` had a decorator, or `other` got a
-            # value from `*_command_attrs`; we only want to copy in the former case
-            self.body._default_member_permissions != other.body._default_member_permissions
-            and self.body._default_member_permissions is not None
-        ):
-            other.body._default_member_permissions = self.body._default_member_permissions
-
-        if (
-            self.body.install_types != other.body.install_types
-            and self.body.install_types is not None  # see above
-        ):
-            other.body.install_types = ApplicationInstallTypes._from_value(
-                self.body.install_types.value
-            )
-
-        if (
-            self.body.contexts != other.body.contexts
-            and self.body.contexts is not None  # see above
-        ):
-            other.body.contexts = InteractionContextTypes._from_value(self.body.contexts.value)
-
-        try:
-            other.on_error = self.on_error
-        except AttributeError:
-            pass
-
-        return other
-
-    def copy(self: AppCommandT) -> AppCommandT:
-        """Create a copy of this application command.
-
-        Returns
-        -------
-        :class:`InvokableApplicationCommand`
-            A new instance of this application command.
-        """
-        copy = type(self)(self.callback, **self.__original_kwargs__)
-        return self._ensure_assignment_on_copy(copy)
-
-    def _update_copy(self: AppCommandT, kwargs: dict[str, Any]) -> AppCommandT:
-        if kwargs:
-            kw = kwargs.copy()
-            kw.update(self.__original_kwargs__)
-            copy = type(self)(self.callback, **kw)
-            return self._ensure_assignment_on_copy(copy)
-        else:
-            return self.copy()
 
     def _apply_guild_only(self) -> None:
         # If we have a `GuildCommandInteraction` annotation, set `contexts` and `install_types` accordingly.
@@ -308,37 +219,7 @@ class InvokableApplicationCommand(ABC):
     def callback(self) -> CommandCallback:
         return self._callback
 
-    def add_check(self, func: AppCheck) -> None:
-        """Adds a check to the application command.
-
-        This is the non-decorator interface to :func:`.app_check`.
-
-        Parameters
-        ----------
-        func
-            The function that will be used as a check.
-        """
-        self.checks.append(func)
-
-    def remove_check(self, func: AppCheck) -> None:
-        """Removes a check from the application command.
-
-        This function is idempotent and will not raise an exception
-        if the function is not in the command's checks.
-
-        Parameters
-        ----------
-        func
-            The function to remove from the checks.
-        """
-        try:
-            self.checks.remove(func)
-        except ValueError:
-            pass
-
-    async def __call__(
-        self, interaction: ApplicationCommandInteraction, *args: Any, **kwargs: Any
-    ) -> Any:
+    async def __call__(self, interaction: CommandInteraction, *args: Any, **kwargs: Any) -> Any:
         """|coro|
 
         Calls the internal callback that the application command holds.
@@ -352,193 +233,16 @@ class InvokableApplicationCommand(ABC):
         """
         return await self.callback(interaction, *args, **kwargs)
 
-    async def prepare(self, inter: ApplicationCommandInteraction) -> None:
-        inter.application_command = self
-
-        if not await self.can_run(inter):
-            msg = f"The check functions for command {self.qualified_name!r} failed."
-            raise CheckFailure(msg)
-
     # This method isn't really usable in this class, but it's usable in subclasses.
-    async def invoke(self, inter: ApplicationCommandInteraction, *args: Any, **kwargs: Any) -> None:
-        await self.prepare(inter)
-
+    async def invoke(self, inter: CommandInteraction, *args: Any, **kwargs: Any) -> None:
         try:
             await self(inter, *args, **kwargs)
         except CommandError:
-            inter.command_failed = True
             raise
         except asyncio.CancelledError:
-            inter.command_failed = True
             return
         except Exception as exc:
-            inter.command_failed = True
             raise CommandInvokeError(exc) from exc
-        finally:
-            await self.call_after_hooks(inter)
-
-    def error(self, coro: ErrorT) -> ErrorT:
-        """A decorator that registers a coroutine function as a local error handler.
-
-        A local error handler is an error event limited to a single application command.
-
-        Parameters
-        ----------
-        coro: :ref:`coroutine function <coroutine>`
-            The coroutine function to register as the local error handler.
-
-        Raises
-        ------
-        TypeError
-            The argument passed is not actually a coroutine function.
-        """
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The error handler must be a coroutine function."
-            raise TypeError(msg)
-
-        self.on_error: Error = coro
-        return coro
-
-    def has_error_handler(self) -> bool:
-        """Checks whether the application command has an error handler registered."""
-        return hasattr(self, "on_error")
-
-    async def _call_local_error_handler(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> Any:
-        if not self.has_error_handler():
-            return None
-
-        injected = wrap_callback(self.on_error)
-        return await injected(inter, error)
-
-    async def _call_external_error_handlers(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> None:
-        """Overridden in subclasses"""
-        raise error
-
-    async def dispatch_error(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> None:
-        if not await self._call_local_error_handler(inter, error):
-            await self._call_external_error_handlers(inter, error)
-
-    async def call_before_hooks(self, inter: ApplicationCommandInteraction) -> None:
-        # now that we're done preparing we can call the pre-command hooks
-        # first, call the command local hook:
-        if self._before_invoke is not None:
-            await self._before_invoke(inter)
-
-        if not (type_name := inter.data.type._command_name):
-            return
-
-        # call the bot global hook if necessary
-        hook = getattr(inter.bot, f"_before_{type_name}_command_invoke", None)
-        if hook is not None:
-            await hook(inter)
-
-    async def call_after_hooks(self, inter: ApplicationCommandInteraction) -> None:
-        if self._after_invoke is not None:
-            await self._after_invoke(inter)
-
-        if not (type_name := inter.data.type._command_name):
-            return
-
-        # call the bot global hook if necessary
-        hook = getattr(inter.bot, f"_after_{type_name}_command_invoke", None)
-        if hook is not None:
-            await hook(inter)
-
-    def before_invoke(self, coro: HookT) -> HookT:
-        """A decorator that registers a coroutine function as a pre-invoke hook.
-
-        A pre-invoke hook is called directly before the command is called.
-
-        This pre-invoke hook takes a sole parameter, a :class:`.ApplicationCommandInteraction`.
-
-        Parameters
-        ----------
-        coro: :ref:`coroutine function <coroutine>`
-            The coroutine function to register as the pre-invoke hook.
-
-        Raises
-        ------
-        TypeError
-            The argument passed is not a coroutine function.
-        """
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The pre-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._before_invoke = coro
-        return coro
-
-    def after_invoke(self, coro: HookT) -> HookT:
-        """A decorator that registers a coroutine function as a post-invoke hook.
-
-        A post-invoke hook is called directly after the command is called.
-
-        This post-invoke hook takes a sole parameter, a :class:`.ApplicationCommandInteraction`.
-
-        Parameters
-        ----------
-        coro: :ref:`coroutine function <coroutine>`
-            The coroutine function to register as the post-invoke hook.
-
-        Raises
-        ------
-        TypeError
-            The argument passed is not actually a coroutine function.
-        """
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The post-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._after_invoke = coro
-        return coro
-
-    async def can_run(self, inter: ApplicationCommandInteraction) -> bool:
-        """|coro|
-
-        Checks if the command can be executed by checking all the predicates
-        inside the :attr:`~Command.checks` attribute.
-
-        Parameters
-        ----------
-        inter: :class:`.ApplicationCommandInteraction`
-            The interaction with the application command currently being invoked.
-
-        Raises
-        ------
-        :class:`CommandError`
-            Any application command error that was raised during a check call will be propagated
-            by this function.
-
-        Returns
-        -------
-        :class:`bool`
-            A boolean indicating if the application command can be invoked.
-        """
-        original = inter.application_command
-        inter.application_command = self
-
-        if inter.data.type._command_name is None:
-            return True
-
-        try:
-            if inter.bot and not await inter.bot.application_command_can_run(inter):
-                msg = f"The global check functions for command {self.qualified_name} failed."
-                raise CheckFailure(msg)
-
-            predicates = self.checks
-            if not predicates:
-                # since we have no checks, then we just return True.
-                return True
-
-            return await async_all(predicate(inter) for predicate in predicates)
-        finally:
-            inter.application_command = original
 
 
 @overload

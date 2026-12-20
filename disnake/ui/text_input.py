@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 from ..components import TextInput as TextInputComponent
 from ..enums import ComponentType, TextInputStyle
 from ..utils import MISSING
-from .item import WrappedComponent
+from .item import UIComponent
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 __all__ = ("TextInput",)
 
 
-class TextInput(WrappedComponent):
+class TextInput(UIComponent):
     """Represents a UI text input.
 
     This can only be used in a :class:`~.ui.Modal`.
@@ -86,10 +86,6 @@ class TextInput(WrappedComponent):
             min_length=min_length,
             max_length=max_length,
         )
-
-    @property
-    def width(self) -> int:
-        return 5
 
     @property
     def style(self) -> TextInputStyle:

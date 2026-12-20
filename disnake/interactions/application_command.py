@@ -11,37 +11,26 @@ from ..guild import Guild
 from ..member import Member
 from ..message import Message
 from ..user import User
-from ..utils import MISSING
 from .base import Interaction, InteractionDataResolved
 
 __all__ = (
-    "ApplicationCommandInteraction",
+    "CommandInteraction",
     "GuildCommandInteraction",
     "UserCommandInteraction",
     "MessageCommandInteraction",
-    "ApplicationCommandInteractionData",
-    "ApplicationCommandInteractionDataOption",
-    "ApplicationCommandInteractionDataResolved",
-    # aliases (we're trying to find out which one catches on)
-    "CommandInteraction",
-    "CmdInteraction",
-    "CommandInter",
-    "CmdInter",
-    "AppCommandInteraction",
-    "AppCommandInter",
-    "AppCmdInter",
+    "CommandInteractionData",
+    "CommandInteractionDataOption",
 )
 
 if TYPE_CHECKING:
-    from ..ext.commands import InvokableApplicationCommand
     from ..state import ConnectionState
     from ..types.interactions import (
         ApplicationCommandInteraction as ApplicationCommandInteractionPayload,
-        ApplicationCommandInteractionData as ApplicationCommandInteractionDataPayload,
+        ApplicationCommandInteractionData as CommandInteractionDataPayload,
     )
 
 
-class ApplicationCommandInteraction(Interaction):
+class CommandInteraction(Interaction):
     r"""Represents an interaction with an application command.
 
     Current examples are slash commands, user commands and message commands.
@@ -143,20 +132,13 @@ class ApplicationCommandInteraction(Interaction):
         Whether the command failed to be checked or invoked.
     """
 
+    data: CommandInteractionData
+
     def __init__(
         self, *, data: ApplicationCommandInteractionPayload, state: ConnectionState
     ) -> None:
         super().__init__(data=data, state=state)
-        self.data: ApplicationCommandInteractionData = ApplicationCommandInteractionData(
-            data=data["data"], parent=self
-        )
-        self.application_command: InvokableApplicationCommand = MISSING
-        self.command_failed: bool = False
-
-    @property
-    def target(self) -> User | Member | Message | None:
-        """:class:`abc.User` | :class:`Message` | :data:`None`: The user or message targeted by a user or message command"""
-        return self.data.target
+        self.data = CommandInteractionData(data=data["data"], parent=self)
 
     @property
     def options(self) -> dict[str, Any]:
@@ -171,7 +153,7 @@ class ApplicationCommandInteraction(Interaction):
 
 
 # TODO(3.0): consider making these classes @type_check_only and not affect runtime behavior, or even remove entirely
-class GuildCommandInteraction(ApplicationCommandInteraction):
+class GuildCommandInteraction(CommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass, primarily meant for annotations.
 
     This restricts the command to only be usable in guilds and only as a guild-installed command,
@@ -191,7 +173,7 @@ class GuildCommandInteraction(ApplicationCommandInteraction):
     me: Member
 
 
-class UserCommandInteraction(ApplicationCommandInteraction):
+class UserCommandInteraction(CommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass meant for annotations
     in user context menu commands.
 
@@ -202,7 +184,7 @@ class UserCommandInteraction(ApplicationCommandInteraction):
     target: User | Member
 
 
-class MessageCommandInteraction(ApplicationCommandInteraction):
+class MessageCommandInteraction(CommandInteraction):
     """An :class:`ApplicationCommandInteraction` subclass meant for annotations
     in message context menu commands.
 
@@ -213,7 +195,7 @@ class MessageCommandInteraction(ApplicationCommandInteraction):
     target: Message
 
 
-class ApplicationCommandInteractionData(dict[str, Any]):
+class CommandInteractionData(dict[str, Any]):
     r"""Represents the data of an interaction with an application command.
 
     .. versionadded:: 2.1
@@ -251,25 +233,29 @@ class ApplicationCommandInteractionData(dict[str, Any]):
         "options",
     )
 
+    id: int
+    name: str
+    type: ApplicationCommandType
+    resolved: InteractionDataResolved
+    target_id: int | None
+
     def __init__(
         self,
         *,
-        data: ApplicationCommandInteractionDataPayload,
-        parent: ApplicationCommandInteraction,
+        data: CommandInteractionDataPayload,
+        parent: CommandInteraction,
     ) -> None:
         super().__init__(data)
-        self.id: int = int(data["id"])
-        self.name: str = data["name"]
-        self.type: ApplicationCommandType = try_enum(ApplicationCommandType, data["type"])
+        self.id = int(data["id"])
+        self.name = data["name"]
+        self.type = try_enum(ApplicationCommandType, data["type"])
 
         self.resolved = InteractionDataResolved(data=data.get("resolved", {}), parent=parent)
         self.guild_id: int | None = utils._get_as_snowflake(data, "guild_id")
         self.target_id: int | None = utils._get_as_snowflake(data, "target_id")
-        target = self.resolved.get_by_id(self.target_id)
-        self.target: User | Member | Message | None = target  # pyright: ignore[reportAttributeAccessIssue]
 
-        self.options: list[ApplicationCommandInteractionDataOption] = [
-            ApplicationCommandInteractionDataOption(data=d, resolved=self.resolved)
+        self.options: list[CommandInteractionDataOption] = [
+            CommandInteractionDataOption(data=d, resolved=self.resolved)
             for d in data.get("options", [])
         ]
 
@@ -292,7 +278,7 @@ class ApplicationCommandInteractionData(dict[str, Any]):
             return chain, {o.name: o.value for o in self.options}
         return chain, {}
 
-    def _get_focused_option(self) -> ApplicationCommandInteractionDataOption | None:
+    def _get_focused_option(self) -> CommandInteractionDataOption | None:
         for option in self.options:
             if option.focused:
                 return option
@@ -304,14 +290,8 @@ class ApplicationCommandInteractionData(dict[str, Any]):
 
         return None
 
-    @property
-    def focused_option(self) -> ApplicationCommandInteractionDataOption:
-        """The focused option."""
-        # don't annotate as None for user experience
-        return self._get_focused_option()  # pyright: ignore[reportReturnType]
 
-
-class ApplicationCommandInteractionDataOption(dict[str, Any]):
+class CommandInteractionDataOption(dict[str, Any]):
     r"""Represents the structure of an interaction data option from the API.
 
     Attributes
@@ -331,33 +311,32 @@ class ApplicationCommandInteractionDataOption(dict[str, Any]):
 
     __slots__ = ("name", "type", "value", "options", "focused")
 
+    name: str
+    type: OptionType
+    value: Any
+    options: list[CommandInteractionDataOption]
+    focused: bool
+
     def __init__(self, *, data: Mapping[str, Any], resolved: InteractionDataResolved) -> None:
         super().__init__(data)
-        self.name: str = data["name"]
-        self.type: OptionType = try_enum(OptionType, data["type"])
+        self.name = data["name"]
+        self.type = try_enum(OptionType, data["type"])
 
-        self.value: Any = None
+        self.value = None
         if (value := data.get("value")) is not None:
-            self.value: Any = resolved.get_with_type(value, self.type, value)
+            self.value = resolved.get_with_type(value, self.type, value)
 
-        self.options: list[ApplicationCommandInteractionDataOption] = [
-            ApplicationCommandInteractionDataOption(data=d, resolved=resolved)
-            for d in data.get("options", [])
+        self.options = [
+            CommandInteractionDataOption(data=d, resolved=resolved) for d in data.get("options", [])
         ]
-        self.focused: bool = data.get("focused", False)
-
-    def __repr__(self) -> str:
-        return (
-            f"<ApplicationCommandInteractionDataOption name={self.name!r} type={self.type!r}>"
-            f"value={self.value!r} focused={self.focused!r} options={self.options!r}>"
-        )
+        self.focused = data.get("focused", False)
 
     def _simplified_value(self) -> Any:
         if self.value is not None:
             return self.value
         return {opt.name: opt._simplified_value() for opt in self.options}
 
-    def _get_focused_option(self) -> ApplicationCommandInteractionDataOption | None:
+    def _get_focused_option(self) -> CommandInteractionDataOption | None:
         for option in self.options:
             if option.focused:
                 return option
@@ -376,17 +355,3 @@ class ApplicationCommandInteractionDataOption(dict[str, Any]):
                 return option._get_chain_and_kwargs((*chain, option.name))
             return chain, {o.name: o.value for o in self.options}
         return chain, {}
-
-
-# backwards compatibility
-ApplicationCommandInteractionDataResolved = InteractionDataResolved
-
-
-# People asked about shorter aliases, let's see which one catches on the most
-CommandInteraction = ApplicationCommandInteraction
-CmdInteraction = ApplicationCommandInteraction
-CommandInter = ApplicationCommandInteraction
-CmdInter = ApplicationCommandInteraction
-AppCommandInteraction = ApplicationCommandInteraction
-AppCommandInter = ApplicationCommandInteraction
-AppCmdInter = ApplicationCommandInteraction

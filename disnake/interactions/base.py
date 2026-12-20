@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import timedelta
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Generic, Literal, cast, overload
 
 from typing_extensions import TypeVar
@@ -39,8 +38,7 @@ from ..message import Attachment, AuthorizingIntegrationOwners, Message
 from ..object import Object
 from ..permissions import Permissions
 from ..role import Role
-from ..ui.action_row import normalize_components
-from ..user import ClientUser, User
+from ..user import User
 from ..webhook import (
     Webhook,
     WebhookMessage,
@@ -205,7 +203,6 @@ class Interaction:
         "version",
         "locale",
         "guild_locale",
-        "client",
         "entitlements",
         "authorizing_integration_owners",
         "context",
@@ -222,18 +219,27 @@ class Interaction:
         "_cs_expires_at",
     )
 
+    data: Mapping[str, Any]
+    id: int
+    type: InteractionType
+    token: str
+    version: int
+    application_id: int
+    guild_id: int | None
+    locale: Locale
+    guild_locale: Locale | None
+    app_permissions: Permissions
+    user: User
+    member: Member | None
+    channel: MessageableChannel
+    authorizing_integration_owners: AuthorizingIntegrationOwners
+    context: InteractionContextTypes
+    attachment_size_limit: int
+
     def __init__(self, *, data: InteractionPayload, state: ConnectionState) -> None:
         self.data: Mapping[str, Any] = data.get("data") or {}
         self._state: ConnectionState = state
-        # TODO: Maybe use a unique session
-        self._session: ClientSession = state.http._HTTPClient__session  # pyright: ignore[reportAttributeAccessIssue]
-        self.client = state._get_client()
-
-        # TODO(3.0): merge these fields
-        # cached return value for .original_response()
-        self._original_response: InteractionMessage | None = None
-        # current message state taking into account all edits etc.
-        self._last_response: InteractionMessage | None = None
+        self._session: ClientSession = state.http.session
 
         self.id: int = int(data["id"])
         self.type: InteractionType = try_enum(InteractionType, data["type"])
@@ -253,7 +259,7 @@ class Interaction:
 
         guild_fallback: Guild | Object | None = None
         if self.guild_id:
-            guild_fallback = self.guild or Object(self.guild_id)
+            guild_fallback = Object(self.guild_id)
 
         if guild_fallback and (member := data.get("member")):
             self.author = (
@@ -290,59 +296,12 @@ class Interaction:
         return utils.snowflake_time(self.id)
 
     @property
-    def guild(self) -> Guild | None:
-        """:class:`Guild` | :data:`None`: The guild the interaction was sent from.
-
-        .. note::
-            In some scenarios, e.g. for user-installed applications, this will usually be
-            :data:`None`, despite the interaction originating from a guild.
-            This will only return a full :class:`Guild` for cached guilds,
-            i.e. those the bot is already a member of.
-
-            To check whether an interaction was sent from a guild, consider using
-            :attr:`guild_id` or :attr:`context` instead.
-        """
-        return self._state._get_guild(self.guild_id)
-
-    @utils.cached_slot_property("_cs_me")
-    def me(self) -> Member | ClientUser:
-        """:class:`.Member` | :class:`.ClientUser`: Similar to :attr:`.Guild.me`,
-        except it may return the :class:`.ClientUser` in private message contexts or
-        when the bot is not a member of the guild (e.g. in the case of user-installed applications).
-        """
-        # NOTE: guild.me will return None if we start using the partial guild from the interaction
-        return self.guild.me if self.guild is not None else self.client.user
-
-    @property
     def channel_id(self) -> int:
         """The channel ID the interaction was sent from.
 
         See also :attr:`channel`.
         """
         return self.channel.id
-
-    @property
-    def permissions(self) -> Permissions:
-        """:class:`Permissions`: The resolved permissions of the member in the channel, including overwrites.
-
-        In a guild context, this is provided directly by Discord.
-
-        In a non-guild context this will be an instance of :meth:`Permissions.private_channel`.
-        """
-        if self._permissions is not None:
-            return Permissions(self._permissions)
-        return Permissions.private_channel()
-
-    @property
-    def app_permissions(self) -> Permissions:
-        """:class:`Permissions`: The resolved permissions of the bot in the channel, including overwrites.
-
-        .. versionadded:: 2.6
-
-        .. versionchanged:: 2.10
-            This is now always provided by Discord.
-        """
-        return Permissions(self._app_permissions)
 
     @utils.cached_slot_property("_cs_response")
     def response(self) -> InteractionResponse:
@@ -363,27 +322,6 @@ class Interaction:
         }
         return Webhook.from_state(data=payload, state=self._state)
 
-    @utils.cached_slot_property("_cs_expires_at")
-    def expires_at(self) -> datetime:
-        """:class:`datetime.datetime`: Returns the interaction's expiration time in UTC.
-
-        This is exactly 15 minutes after the interaction was created.
-
-        .. versionadded:: 2.5
-        """
-        return self.created_at + timedelta(minutes=15)
-
-    def is_expired(self) -> bool:
-        """Whether the interaction can still be used to make requests to Discord.
-
-        This does not take into account the 3 second limit for the initial response.
-
-        .. versionadded:: 2.5
-
-        :return type: :class:`bool`
-        """
-        return self.expires_at <= utils.utcnow()
-
     def _update_last_response(
         self, response: InteractionMessage | InteractionCallbackResponse[InteractionMessage | None]
     ) -> None:
@@ -397,12 +335,6 @@ class Interaction:
 
         Fetches the original interaction response message associated with the interaction.
 
-        Repeated calls to this will return a cached value.
-
-        .. versionchanged:: 2.6
-
-            This function was renamed from ``original_message``.
-
         Raises
         ------
         HTTPException
@@ -413,19 +345,14 @@ class Interaction:
         InteractionMessage
             The original interaction response message.
         """
-        if self._original_response is not None:
-            return self._original_response
-
         adapter = async_context.get()
         data = await adapter.get_original_interaction_response(
             application_id=self.application_id,
             token=self.token,
-            session=self._session,
+            session=self._state.http.session,
         )
         state = _InteractionMessageState(self, self._state)
-        message = InteractionMessage(state=state, channel=self.channel, data=data)  # pyright: ignore[reportArgumentType]
-        self._original_response = message
-        return message
+        return InteractionMessage(state=state, channel=self.channel, data=data)  # pyright: ignore[reportArgumentType]
 
     async def edit_original_response(
         self,
@@ -435,7 +362,6 @@ class Interaction:
         files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
-        suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = None,
     ) -> InteractionMessage:
@@ -463,20 +389,11 @@ class Interaction:
         ----------
         content: :class:`str` | :data:`None`
             The content to edit the message with, or :data:`None` to clear it.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message, see the ``attachments`` parameter
-            to remove/replace existing files.
         files: :class:`list`\[:class:`File`]
-            A list of files to upload. This cannot be mixed with the ``file`` parameter.
+            A list of files to upload.
             Files will be appended to the message, see the ``attachments`` parameter
             to remove/replace existing files.
         attachments: :class:`list`\[:class:`Attachment`] | :data:`None`
@@ -501,23 +418,9 @@ class Interaction:
                 ``content`` and ``embeds`` fields.
                 If the message previously had any of these fields set, you must set them to :data:`None`.
 
-        poll: :class:`Poll`
-            A poll. This can only be sent after a defer. If not used after a defer the
-            discord API ignore the field.
-
-            .. versionadded:: 2.10
-
         allowed_mentions: :class:`AllowedMentions`
             Controls the mentions being processed in this message.
             See :meth:`.abc.Messageable.send` for more information.
-
-        suppress_embeds: :class:`bool`
-            Whether to suppress embeds for the message. This hides
-            all the embeds from the UI if set to ``True``. If set
-            to ``False``, this brings the embeds back if they were
-            suppressed.
-
-            .. versionadded:: 2.7
 
         flags: :class:`MessageFlags`
             The new flags to set for this message. Overrides existing flags.
@@ -535,11 +438,6 @@ class Interaction:
             Editing the message failed.
         Forbidden
             Edited a message that is not yours.
-        TypeError
-            You specified both ``embed`` and ``embeds`` or ``file`` and ``files``.
-        ValueError
-            The length of ``embeds`` was invalid, or
-            you tried to send v2 components together with ``content`` or ``embeds``.
 
         Returns
         -------
@@ -564,7 +462,6 @@ class Interaction:
             attachments=attachments,
             embeds=embeds,
             components=components,
-            suppress_embeds=suppress_embeds,
             flags=flags,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=previous_mentions,
@@ -585,8 +482,8 @@ class Interaction:
                 raise
 
         # The message channel types should always match
-        state = _InteractionMessageState(self, self._state)
-        message = InteractionMessage(state=state, channel=self.channel, data=data)  # pyright: ignore[reportArgumentType]
+        state: ConnectionState = _InteractionMessageState(self, self._state)  # pyright: ignore[reportAssignmentType]
+        message = InteractionMessage(state=state, channel=self.channel, data=data)
         self._update_last_response(message)
         return message
 
@@ -621,23 +518,14 @@ class Interaction:
                 raise InteractionNotResponded(self) from e
             raise
 
-    # legacy namings
-    # TODO: these should have a deprecation warning before 3.0
-    original_message = original_response
-    edit_original_message = edit_original_response
-    delete_original_message = delete_original_response
-
     async def send(
         self,
         content: str | None = None,
         *,
-        embeds: Embed | list[Embed] = MISSING,
-        files: File | list[File] = MISSING,
+        embeds: Embed | Sequence[Embed] = (),
+        files: File | Sequence[File] = (),
         allowed_mentions: AllowedMentions = MISSING,
         components: MessageComponents = MISSING,
-        tts: bool = False,
-        ephemeral: bool = MISSING,
-        suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
     ) -> InteractionMessage | WebhookMessage:
         r"""|coro|
@@ -663,8 +551,6 @@ class Interaction:
             to the object, otherwise it uses the attributes set in :attr:`Client.allowed_mentions <disnake.Client.allowed_mentions>`.
             If no object is passed at all then the defaults given by :attr:`Client.allowed_mentions <disnake.Client.allowed_mentions>`
             are used instead.
-        tts: :class:`bool`
-            Whether the message should be sent using text-to-speech.
         components: |components_type|
             A list of components to send with the message.
 
@@ -674,16 +560,6 @@ class Interaction:
                 Passing v2 components here automatically sets the :attr:`~MessageFlags.is_components_v2` flag.
                 Setting this flag cannot be reverted. Note that this also disables the
                 ``content``, ``embeds``, and ``poll`` fields.
-
-        ephemeral: :class:`bool`
-            Whether the message should only be visible to the user who started the interaction.
-            If a view is sent with an ephemeral message and it has no timeout set then the timeout
-            is set to 15 minutes.
-        suppress_embeds: :class:`bool`
-            Whether to suppress embeds for the message. This hides
-            all the embeds from the UI if set to ``True``.
-
-            .. versionadded:: 2.5
 
         flags: :class:`MessageFlags`
             The flags to set for this message.
@@ -715,9 +591,6 @@ class Interaction:
                 embeds=embeds,
                 files=files,
                 components=components,
-                tts=tts,
-                ephemeral=ephemeral,
-                suppress_embeds=suppress_embeds,
                 flags=flags,
                 allowed_mentions=allowed_mentions,
             )
@@ -728,11 +601,8 @@ class Interaction:
                 embeds=embeds,
                 files=files,
                 components=components,
-                tts=tts,
-                ephemeral=ephemeral,
-                suppress_embeds=suppress_embeds,
                 flags=flags,
-                    allowed_mentions=allowed_mentions,
+                allowed_mentions=allowed_mentions,
                 # this is already implicitly true for interactions, but specified here for typing purposes
                 wait=True,
             )
@@ -935,14 +805,11 @@ class InteractionResponse:
         self,
         content: str | None = None,
         *,
-        embeds: Embed | list[Embed] = MISSING,
-        files: File | list[File] = MISSING,
+        embeds: Embed | Sequence[Embed] = (),
+        files: File | Sequence[File] = (),
         allowed_mentions: AllowedMentions = MISSING,
-        components: MessageComponents = MISSING,
-        tts: bool = False,
-        ephemeral: bool = MISSING,
-        suppress_embeds: bool = MISSING,
-        flags: MessageFlags = MISSING,
+        components: MessageComponents = (),
+        flags: MessageFlags = MessageFlags(),  # noqa: B008
     ) -> InteractionCallbackResponse[InteractionMessage]:
         r"""|coro|
 
@@ -968,27 +835,11 @@ class InteractionResponse:
                 Setting this flag cannot be reverted. Note that this also disables the
                 ``content``, ``embeds``, and ``poll`` fields.
 
-        tts: :class:`bool`
-            Whether the message should be sent using text-to-speech.
-        ephemeral: :class:`bool`
-            Whether the message should only be visible to the user who started the interaction.
-            If a view is sent with an ephemeral message and it has no timeout set then the timeout
-            is set to 15 minutes.
-
-        suppress_embeds: :class:`bool`
-            Whether to suppress embeds for the message. This hides
-            all the embeds from the UI if set to ``True``.
-
-            .. versionadded:: 2.5
-
         flags: :class:`MessageFlags`
             The flags to set for this message.
             Only :attr:`~MessageFlags.suppress_embeds`, :attr:`~MessageFlags.ephemeral`,
             :attr:`~MessageFlags.suppress_notifications`, and :attr:`~MessageFlags.is_components_v2`
             are supported.
-
-            If parameters ``suppress_embeds`` or ``ephemeral`` are provided,
-            they will override the corresponding setting of this ``flags`` parameter.
 
             .. versionadded:: 2.9
 
@@ -1019,12 +870,9 @@ class InteractionResponse:
 
         with handle_message_parameters_dict(
             content=content,
-            tts=tts,
             files=files,
             embeds=embeds,
             components=components,
-            ephemeral=ephemeral,
-            suppress_embeds=suppress_embeds,
             flags=flags,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=base_allowed_mentions,
@@ -1054,12 +902,10 @@ class InteractionResponse:
         self,
         content: str | None = MISSING,
         *,
-        embed: Embed | None = MISSING,
-        embeds: list[Embed] = MISSING,
-        file: File = MISSING,
-        files: list[File] = MISSING,
-        attachments: list[Attachment] | None = MISSING,
-        components: MessageComponents | None = MISSING,
+        embeds: Embed | Sequence[Embed] = MISSING,
+        files: File | Sequence[File] = MISSING,
+        attachments: Sequence[Attachment] = MISSING,
+        components: MessageComponents = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions = MISSING,
     ) -> InteractionCallbackResponse[InteractionMessage]:
@@ -1083,29 +929,17 @@ class InteractionResponse:
         ----------
         content: :class:`str` | :data:`None`
             The new content to replace the message with. :data:`None` removes the content.
-        embed: :class:`Embed` | :data:`None`
-            The new embed to replace the original with. This cannot be mixed with the
-            ``embeds`` parameter.
-            Could be :data:`None` to remove the embed.
         embeds: :class:`list`\[:class:`Embed`]
             The new embeds to replace the original with. Must be a maximum of 10.
-            This cannot be mixed with the ``embed`` parameter.
             To remove all embeds ``[]`` should be passed.
-        file: :class:`File`
-            The file to upload. This cannot be mixed with the ``files`` parameter.
-            Files will be appended to the message.
-
-            .. versionadded:: 2.2
-
         files: :class:`list`\[:class:`File`]
-            A list of files to upload. This cannot be mixed with the ``file`` parameter.
-            Files will be appended to the message.
+            A list of files to upload. Files will be appended to the message.
 
             .. versionadded:: 2.2
 
-        attachments: :class:`list`\[:class:`Attachment`] | :data:`None`
+        attachments: :class:`list`\[:class:`Attachment`]
             A list of attachments to keep in the message.
-            If ``[]`` or :data:`None` is passed then all existing attachments are removed.
+            If ``[]`` is passed then all existing attachments are removed.
             Keeps existing attachments if not provided.
 
             .. versionadded:: 2.4
@@ -1113,17 +947,10 @@ class InteractionResponse:
             .. versionchanged:: 2.5
                 Supports passing :data:`None` to clear attachments.
 
-        components: |components_type| | :data:`None`
+        components: |components_type|
             A list of components to update this message with.
-            If :data:`None` is passed then the components are removed.
 
             .. versionadded:: 2.4
-
-            .. note::
-                Passing v2 components here automatically sets the :attr:`~MessageFlags.is_components_v2` flag.
-                Setting this flag cannot be reverted. Note that this also disables the
-                ``content`` and ``embeds`` fields.
-                If the message previously had any of these fields set, you must set them to :data:`None`.
 
         flags: :class:`MessageFlags`
             The new flags to set for this message. Overrides existing flags.
@@ -1175,12 +1002,13 @@ class InteractionResponse:
 
         # if no attachment list was provided but we're uploading new files,
         # use current attachments as the base
-        if attachments is MISSING and (file or files):
+        if attachments is MISSING and files:
             attachments = message.attachments
 
         with handle_message_parameters_dict(
             content=content,
             files=files,
+            attachments=attachments,
             embeds=embeds,
             components=components,
             flags=flags,
@@ -1323,10 +1151,6 @@ class InteractionResponse:
 
         Raises
         ------
-        TypeError
-            Cannot mix the ``modal`` parameter and the ``title``, ``custom_id``, ``components`` parameters.
-        ValueError
-            Maximum number of components (5) exceeded.
         HTTPException
             Displaying the modal failed.
         ModalChainNotSupported
@@ -1358,13 +1182,12 @@ class InteractionResponse:
         if modal is not None:
             modal_data = modal.to_components()
         elif title and components and custom_id:
-            items = normalize_components(components)
             modal_data = {
                 "title": title,
                 "custom_id": custom_id,
                 "components": cast(
                     "list[ModalTopLevelComponentPayload]",
-                    [component.to_component_dict() for component in items],
+                    [component.to_component_dict() for component in components],
                 ),
             }
         else:
@@ -1497,7 +1320,6 @@ class InteractionMessage(Message):
         embeds: Embed | list[Embed] = MISSING,
         files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
-        suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = MISSING,
         components: MessageComponents | None = MISSING,
@@ -1545,14 +1367,6 @@ class InteractionMessage(Message):
                 ``content`` and ``embeds`` fields.
                 If the message previously had any of these fields set, you must set them to :data:`None`.
 
-        suppress_embeds: :class:`bool`
-            Whether to suppress embeds for the message. This hides
-            all the embeds from the UI if set to ``True``. If set
-            to ``False``, this brings the embeds back if they were
-            suppressed.
-
-            .. versionadded:: 2.7
-
         flags: :class:`MessageFlags`
             The new flags to set for this message. Overrides existing flags.
             Only :attr:`~MessageFlags.suppress_embeds` and :attr:`~MessageFlags.is_components_v2`
@@ -1573,11 +1387,6 @@ class InteractionMessage(Message):
             Editing the message failed.
         Forbidden
             Edited a message that is not yours.
-        TypeError
-            You specified both ``embed`` and ``embeds`` or ``file`` and ``files``.
-        ValueError
-            The length of ``embeds`` was invalid, or
-            you tried to send v2 components together with ``content`` or ``embeds``.
 
         Returns
         -------
@@ -1589,24 +1398,11 @@ class InteractionMessage(Message):
         if isinstance(embeds, Embed):
             embeds = [embeds]
 
-        if self._state._interaction.is_expired():
-            return await super().edit(
-                content=content,
-                embeds=embeds,
-                files=files,
-                attachments=attachments,
-                suppress_embeds=suppress_embeds,
-                flags=flags,
-                allowed_mentions=allowed_mentions,
-                components=components,
-            )
-
         return await self._state._interaction.edit_original_response(
             content=content,
             embeds=embeds,
             files=files,
             attachments=attachments,
-            suppress_embeds=suppress_embeds,
             flags=flags,
             allowed_mentions=allowed_mentions,
             components=components,
@@ -1626,10 +1422,7 @@ class InteractionMessage(Message):
         HTTPException
             Deleting the message failed.
         """
-        if self._state._interaction.is_expired():
-            await super().delete()
-        else:
-            await self._state._interaction.delete_original_response()
+        await self._state._interaction.delete_original_response()
 
 
 class InteractionDataResolved(dict[str, Any]):
@@ -1787,27 +1580,6 @@ class InteractionDataResolved(dict[str, Any]):
             return self.attachments.get(int(key), default)
 
         return default
-
-    def get_by_id(
-        self, key: int | None
-    ) -> Member | User | Role | AnyChannel | Message | Attachment | None:
-        if key is None:
-            return None
-
-        if (res := self.members.get(key)) is not None:
-            return res
-        if (res := self.users.get(key)) is not None:
-            return res
-        if (res := self.roles.get(key)) is not None:
-            return res
-        if (res := self.channels.get(key)) is not None:
-            return res
-        if (res := self.messages.get(key)) is not None:
-            return res
-        if (res := self.attachments.get(key)) is not None:
-            return res
-
-        return None
 
 
 class InteractionCallbackActivityInstance:

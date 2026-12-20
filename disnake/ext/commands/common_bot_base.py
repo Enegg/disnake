@@ -7,11 +7,8 @@ import collections.abc
 import importlib.machinery
 import importlib.util
 import logging
-import os
 import sys
-import time
 import types
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import disnake
@@ -43,10 +40,9 @@ class CommonBotBase:
         *args: Any,
         owner_id: int | None = None,
         owner_ids: set[int] | None = None,
-        reload: bool = False,
         **kwargs: Any,
     ) -> None:
-        self.__extensions: dict[str, types.ModuleType] = {}
+        self.extensions: dict[str, types.ModuleType] = {}
         self._is_closed: bool = False
 
         self.owner_id: int | None = owner_id
@@ -61,8 +57,6 @@ class CommonBotBase:
         if self.owner_ids and not isinstance(self.owner_ids, collections.abc.Collection):
             msg = f"owner_ids must be a collection not {self.owner_ids.__class__!r}"
             raise TypeError(msg)
-
-        self.reload: bool = reload
 
         super().__init__(*args, **kwargs)
 
@@ -91,7 +85,7 @@ class CommonBotBase:
     async def close(self) -> None:
         self._is_closed = True
 
-        for extension in tuple(self.__extensions):
+        for extension in tuple(self.extensions):
             try:
                 self.unload_extension(extension)
             except Exception as error:
@@ -105,9 +99,6 @@ class CommonBotBase:
         await super().login(token=token)  # pyright: ignore[reportAttributeAccessIssue]
 
         loop: asyncio.AbstractEventLoop = self.loop  # pyright: ignore[reportAttributeAccessIssue]
-        if self.reload:
-            loop.create_task(self._watchdog())
-
         # prefetch
         loop.create_task(self._fill_owners())
 
@@ -173,7 +164,7 @@ class CommonBotBase:
                 error.__suppress_context__ = True
                 _log.error("Exception in extension finalizer %r", key, exc_info=error)
         finally:
-            self.__extensions.pop(key, None)
+            self.extensions.pop(key, None)
             sys.modules.pop(key, None)
             name = lib.__name__
             for module in list(sys.modules.keys()):
@@ -205,7 +196,7 @@ class CommonBotBase:
             self._call_module_finalizers(lib, key)
             raise errors.ExtensionFailed(key, e) from e
         else:
-            self.__extensions[key] = lib
+            self.extensions[key] = lib
 
     def _resolve_name(self, name: str, package: str | None) -> str:
         try:
@@ -250,7 +241,7 @@ class CommonBotBase:
             The extension or its setup function had an execution error.
         """
         name = self._resolve_name(name, package)
-        if name in self.__extensions:
+        if name in self.extensions:
             raise errors.ExtensionAlreadyLoaded(name)
 
         spec = importlib.util.find_spec(name)
@@ -292,7 +283,7 @@ class CommonBotBase:
             The extension was not loaded.
         """
         name = self._resolve_name(name, package)
-        lib = self.__extensions.get(name)
+        lib = self.extensions.get(name)
         if lib is None:
             raise errors.ExtensionNotLoaded(name)
 
@@ -334,7 +325,7 @@ class CommonBotBase:
             The extension setup function had an execution error.
         """
         name = self._resolve_name(name, package)
-        lib = self.__extensions.get(name)
+        lib = self.extensions.get(name)
         if lib is None:
             raise errors.ExtensionNotLoaded(name)
 
@@ -355,7 +346,7 @@ class CommonBotBase:
             # cleaned from the load_extension function call
             # so let's load it from our old compiled library.
             lib.setup(self)
-            self.__extensions[name] = lib
+            self.extensions[name] = lib
 
             # revert sys.modules back to normal and raise back to caller
             sys.modules.update(modules)
@@ -373,53 +364,3 @@ class CommonBotBase:
         """
         for extension in disnake.utils.search_directory(path):
             self.load_extension(extension)
-
-    @property
-    def extensions(self) -> Mapping[str, types.ModuleType]:
-        r""":class:`~collections.abc.Mapping`\[:class:`str`, :class:`py:types.ModuleType`]: A read-only mapping of extension name to extension."""
-        return types.MappingProxyType(self.__extensions)
-
-    async def _watchdog(self) -> None:
-        """|coro|
-
-        Starts the bot watchdog which will watch currently loaded extensions
-        and reload them when they're modified.
-        """
-        if isinstance(self, disnake.Client):
-            await self.wait_until_ready()
-
-        reload_log = logging.getLogger(__name__)
-
-        if isinstance(self, disnake.Client):
-            is_closed = self.is_closed
-        else:
-            is_closed = lambda: False
-
-        reload_log.info("WATCHDOG: Watching extensions")
-
-        last = time.time()
-        while not is_closed():
-            t = time.time()
-
-            extensions = set()
-            for name, module in self.extensions.items():
-                file = module.__file__
-                if file and os.stat(file).st_mtime > last:
-                    extensions.add(name)
-
-            if extensions:
-                try:
-                    self.i18n.reload()  # pyright: ignore[reportAttributeAccessIssue]
-                except Exception as e:
-                    reload_log.exception(e)
-
-            for name in extensions:
-                try:
-                    self.reload_extension(name)
-                except errors.ExtensionError as e:
-                    reload_log.exception(e)
-                else:
-                    reload_log.info(f"WATCHDOG: Reloaded '{name}'")
-
-            await asyncio.sleep(1)
-            last = t

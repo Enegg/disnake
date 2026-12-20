@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +11,6 @@ from disnake.i18n import Localized
 from disnake.permissions import Permissions
 
 from .base_core import InvokableApplicationCommand
-from .errors import CommandError
 from .params import safe_call
 
 if TYPE_CHECKING:
@@ -20,7 +18,7 @@ if TYPE_CHECKING:
 
     from disnake.i18n import LocalizedOptional
     from disnake.interactions import (
-        ApplicationCommandInteraction,
+        CommandInteraction,
         MessageCommandInteraction,
         UserCommandInteraction,
     )
@@ -88,11 +86,6 @@ class InvokableUserCommand(InvokableApplicationCommand):
         self.guild_ids: tuple[int, ...] | None = None if guild_ids is None else tuple(guild_ids)
         self.auto_sync: bool = True if auto_sync is None else auto_sync
 
-        default_member_permissions = getattr(
-            func, "__default_member_permissions__", default_member_permissions
-        )
-        install_types = getattr(func, "__install_types__", install_types)
-        contexts = getattr(func, "__contexts__", contexts)
         self.body = UserCommand(
             name=name_loc._upgrade(self.name),
             default_member_permissions=default_member_permissions,
@@ -103,20 +96,15 @@ class InvokableUserCommand(InvokableApplicationCommand):
 
         self._apply_guild_only()
 
-    async def _call_external_error_handlers(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> None:
-        inter.bot.dispatch("user_command_error", inter, error)
-
     async def __call__(
         self,
-        interaction: ApplicationCommandInteraction,
+        interaction: CommandInteraction,
         target: Any = None,
         *args: Any,
         **kwargs: Any,
     ) -> None:
         # the target may just not be passed in
-        args = (target or interaction.target, *args)
+        args = (target, *args)
         await safe_call(self.callback, interaction, *args, **kwargs)
 
 
@@ -199,20 +187,15 @@ class InvokableMessageCommand(InvokableApplicationCommand):
 
         self._apply_guild_only()
 
-    async def _call_external_error_handlers(
-        self, inter: ApplicationCommandInteraction, error: CommandError
-    ) -> None:
-        inter.bot.dispatch("message_command_error", inter, error)
-
     async def __call__(
         self,
-        interaction: ApplicationCommandInteraction,
+        interaction: CommandInteraction,
         target: Any = None,
         *args: Any,
         **kwargs: Any,
     ) -> None:
         # the target may just not be passed in
-        args = (target or interaction.target, *args)
+        args = (target, *args)
         await safe_call(self.callback, interaction, *args, **kwargs)
 
 
@@ -290,15 +273,6 @@ def user_command(
     def decorator(
         func: InteractionCommandCallback[UserCommandInteraction, P],
     ) -> InvokableUserCommand:
-        if not inspect.iscoroutinefunction(func):
-            msg = f"<{func.__qualname__}> must be a coroutine function"
-            raise TypeError(msg)
-        if hasattr(func, "__command_flag__"):
-            msg = "Callback is already a command."
-            raise TypeError(msg)
-        if guild_ids and not all(isinstance(guild_id, int) for guild_id in guild_ids):
-            msg = "guild_ids must be a sequence of int."
-            raise ValueError(msg)
         return InvokableUserCommand(
             func,
             name=name,
@@ -391,15 +365,6 @@ def message_command(
     def decorator(
         func: InteractionCommandCallback[MessageCommandInteraction, P],
     ) -> InvokableMessageCommand:
-        if not inspect.iscoroutinefunction(func):
-            msg = f"<{func.__qualname__}> must be a coroutine function"
-            raise TypeError(msg)
-        if hasattr(func, "__command_flag__"):
-            msg = "Callback is already a command."
-            raise TypeError(msg)
-        if guild_ids and not all(isinstance(guild_id, int) for guild_id in guild_ids):
-            msg = "guild_ids must be a sequence of int."
-            raise ValueError(msg)
         return InvokableMessageCommand(
             func,
             name=name,

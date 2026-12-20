@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..enums import ComponentType, try_enum
 from ..message import Message
-from ..utils import cached_slot_property
 from .base import Interaction, InteractionDataResolved
 
 __all__ = (
@@ -16,15 +14,11 @@ __all__ = (
 )
 
 if TYPE_CHECKING:
-    from ..abc import AnyChannel
-    from ..member import Member
-    from ..role import Role
     from ..state import ConnectionState
     from ..types.interactions import (
         MessageComponentInteractionData as MessageComponentInteractionDataPayload,
         MessageInteraction as MessageInteractionPayload,
     )
-    from ..user import User
 
 
 class MessageInteraction(Interaction):
@@ -133,46 +127,6 @@ class MessageInteraction(Interaction):
         super().__init__(data=data, state=state)
         self.data: MessageInteractionData = MessageInteractionData(data=data["data"], parent=self)
         self.message = Message(state=self._state, channel=self.channel, data=data["message"])
-
-    @property
-    def values(self) -> list[str] | None:
-        r""":class:`list`\[:class:`str`] | :data:`None`: The values the user selected.
-
-        For select menus of type :attr:`~ComponentType.string_select`,
-        these are just the string values the user selected.
-        For other select menu types, these are the IDs of the selected entities.
-
-        See also :attr:`resolved_values`.
-        """
-        return self.data.values
-
-    @cached_slot_property("_cs_resolved_values")
-    def resolved_values(
-        self,
-    ) -> Sequence[str | Member | User | Role | AnyChannel] | None:
-        r""":class:`~collections.abc.Sequence`\[:class:`str` | :class:`Member` | :class:`User` | :class:`Role` | :class:`abc.GuildChannel` | :class:`Thread` | :class:`PartialMessageable`] | :data:`None`: The (resolved) values the user selected.
-
-        For select menus of type :attr:`~ComponentType.string_select`,
-        this is equivalent to :attr:`values`.
-        For other select menu types, these are full objects corresponding to the selected entities.
-
-        .. versionadded:: 2.7
-        """
-        if self.data.values is None:
-            return None
-
-        component_type = self.data.component_type
-        # return values as-is if it's a string select
-        if component_type is ComponentType.string_select:
-            return self.data.values
-
-        resolved = self.data.resolved
-        values: list[Member | User | Role | AnyChannel] = []
-        for key in self.data.values:
-            # force upcast to avoid typing issues; we expect the api to only provide valid values
-            value: Any = resolved.get_with_type(key, component_type, key)
-            values.append(value)
-        return values
 
 
 class MessageInteractionData(dict[str, Any]):

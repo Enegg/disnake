@@ -11,8 +11,6 @@ An extension module to facilitate creation of bot commands.
 
 from .base_core import *
 from .bot import *
-from .cooldowns import *
-from .core import *
 from .ctx_menus_core import *
 from .custom_warnings import *
 from .errors import *

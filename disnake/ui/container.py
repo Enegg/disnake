@@ -8,7 +8,7 @@ from ..colour import Colour
 from ..components import Container as ContainerComponent
 from ..enums import ComponentType
 from ..utils import copy_doc
-from .item import UIComponent, ensure_ui_component
+from .item import UIComponent
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -76,9 +76,7 @@ class Container(UIComponent):
         self._id: int = id
         # this list can be modified without any runtime checks later on,
         # just assume the user knows what they're doing at that point
-        self.children: list[ContainerChildUIComponent] = [
-            ensure_ui_component(c, "components") for c in components
-        ]
+        self.children: list[ContainerChildUIComponent] = list(components)
         self._accent_colour: Colour | None = accent_colour
         self.spoiler: bool = spoiler
 

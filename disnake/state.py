@@ -33,7 +33,7 @@ from .enums import ApplicationCommandType, ChannelType, ComponentType, MessageTy
 from .flags import ApplicationFlags, Intents, MemberCacheFlags
 from .guild import Guild
 from .interactions import (
-    ApplicationCommandInteraction,
+    CommandInteraction,
     Interaction,
     MessageInteraction,
     ModalInteraction,
@@ -889,7 +889,7 @@ class ConnectionState:
             return
 
         elif data["type"] == 2:
-            interaction = ApplicationCommandInteraction(data=data, state=self)
+            interaction = CommandInteraction(data=data, state=self)
             self.dispatch("application_command", interaction)
 
         elif data["type"] == 3:
@@ -901,7 +901,7 @@ class ConnectionState:
                 self.dispatch("dropdown", interaction)
 
         elif data["type"] == 4:
-            interaction = ApplicationCommandInteraction(data=data, state=self)
+            interaction = CommandInteraction(data=data, state=self)
             self.dispatch("application_command_autocomplete", interaction)
 
         elif data["type"] == 5:

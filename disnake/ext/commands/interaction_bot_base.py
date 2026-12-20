@@ -3,24 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
-import sys
-import traceback
 import warnings
-from collections.abc import Callable, Iterable, Sequence
-from types import MappingProxyType
+from collections.abc import Iterable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
+    Literal,
     TypedDict,
     TypeVar,
-    cast,
+    overload,
 )
 
+from typing_extensions import NotRequired, ParamSpec
+
 import disnake
-from disnake import utils
-from disnake.app_commands import ApplicationCommand, Option
+from disnake import CommandInteraction
+from disnake.app_commands import ApplicationCommand
 from disnake.custom_warnings import SyncWarning
 from disnake.enums import ApplicationCommandType
 from disnake.flags import ApplicationInstallTypes, InteractionContextTypes
@@ -31,35 +30,19 @@ from .common_bot_base import CommonBotBase
 from .ctx_menus_core import (
     InvokableMessageCommand,
     InvokableUserCommand,
-    message_command,
-    user_command,
 )
-from .errors import ApplicationCommandRegistrationError
 from .flags import CommandSyncFlags
-from .slash_core import InvokableSlashCommand, SubCommand, SubCommandGroup, slash_command
+from .slash_core import InvokableSlashCommand, SubCommand, SubCommandGroup
 
 if TYPE_CHECKING:
-    from typing_extensions import NotRequired, ParamSpec, Unpack
-
-    from disnake.i18n import LocalizedOptional
-    from disnake.interactions import (
-        ApplicationCommandInteraction,
-        MessageCommandInteraction,
-        UserCommandInteraction,
-    )
-    from disnake.permissions import Permissions
-
-    from ._types import AppCheck, CoroFunc
-    from .base_core import CommandCallback, InteractionCommandCallback, _AppCommandArgs
-
-    P = ParamSpec("P")
-
+    from ._types import CoroFunc
 
 __all__ = ("InteractionBotBase",)
 
 MISSING: Any = disnake.utils.MISSING
 
 T = TypeVar("T")
+P = ParamSpec("P")
 CFT = TypeVar("CFT", bound="CoroFunc")
 
 
@@ -189,27 +172,7 @@ class InteractionBotBase(CommonBotBase):
         self._default_install_types = default_install_types
         self._default_contexts = default_contexts
 
-        self._slash_command_checks = []
-        self._slash_command_check_once = []
-        self._user_command_checks = []
-        self._user_command_check_once = []
-        self._message_command_checks = []
-        self._message_command_check_once = []
-
-        self._before_slash_command_invoke = None
-        self._after_slash_command_invoke = None
-        self._before_user_command_invoke = None
-        self._after_user_command_invoke = None
-        self._before_message_command_invoke = None
-        self._after_message_command_invoke = None
-
         self._all_app_commands: dict[AppCmdIndex, InvokableApplicationCommand] = {}
-
-    @disnake.utils.copy_doc(disnake.Client.login)
-    async def login(self, token: str) -> None:
-        self._schedule_app_command_preparation()
-
-        await super().login(token)
 
     @property
     def command_sync_flags(self) -> CommandSyncFlags:
@@ -218,68 +181,6 @@ class InteractionBotBase(CommonBotBase):
         .. versionadded:: 2.7
         """
         return CommandSyncFlags._from_value(self._command_sync_flags.value)
-
-    @property
-    def all_app_commands(self) -> MappingProxyType[AppCmdIndex, InvokableApplicationCommand]:
-        r""":class:`~collections.abc.Mapping`\[:class:`AppCmdIndex`, :class:`InvokableApplicationCommand`]:
-        A read-only mapping with all application commands the bot has.
-        """
-        return MappingProxyType(self._all_app_commands)
-
-    @property
-    def application_commands(self) -> set[InvokableApplicationCommand]:
-        r""":class:`set`\[:class:`InvokableApplicationCommand`]: A set of all application commands the bot has."""
-        return set(self._all_app_commands.values())
-
-    @property
-    def slash_commands(self) -> set[InvokableSlashCommand]:
-        r""":class:`set`\[:class:`InvokableSlashCommand`]: A set of all slash commands the bot has."""
-        return {
-            cmd for cmd in self._all_app_commands.values() if isinstance(cmd, InvokableSlashCommand)
-        }
-
-    @property
-    def user_commands(self) -> set[InvokableUserCommand]:
-        r""":class:`set`\[:class:`InvokableUserCommand`]: A set of all user commands the bot has."""
-        return {
-            cmd for cmd in self._all_app_commands.values() if isinstance(cmd, InvokableUserCommand)
-        }
-
-    @property
-    def message_commands(self) -> set[InvokableMessageCommand]:
-        r""":class:`set`\[:class:`InvokableMessageCommand`]: A set of all message commands the bot has."""
-        return {
-            cmd
-            for cmd in self._all_app_commands.values()
-            if isinstance(cmd, InvokableMessageCommand)
-        }
-
-    @property
-    @utils.deprecated("Use `.slash_commands` instead.")
-    def all_slash_commands(self) -> dict[str, InvokableSlashCommand]:
-        return {
-            cmd.name: cmd
-            for cmd in self._all_app_commands.values()
-            if isinstance(cmd, InvokableSlashCommand)
-        }
-
-    @property
-    @utils.deprecated("Use `.user_commands` instead.")
-    def all_user_commands(self) -> dict[str, InvokableUserCommand]:
-        return {
-            cmd.name: cmd
-            for cmd in self._all_app_commands.values()
-            if isinstance(cmd, InvokableUserCommand)
-        }
-
-    @property
-    @utils.deprecated("Use `.message_commands` instead.")
-    def all_message_commands(self) -> dict[str, InvokableMessageCommand]:
-        return {
-            cmd.name: cmd
-            for cmd in self._all_app_commands.values()
-            if isinstance(cmd, InvokableMessageCommand)
-        }
 
     def add_app_command(self, app_command: InvokableApplicationCommand, /) -> None:
         """Adds an :class:`InvokableApplicationCommand` into the internal list of app commands.
@@ -312,13 +213,8 @@ class InteractionBotBase(CommonBotBase):
         TypeError
             The app command passed is not an instance of :class:`InvokableApplicationCommand`.
         """
-        if not isinstance(self, disnake.Client):
-            msg = "This method is only usable in disnake.Client subclasses"
-            raise NotImplementedError(msg)
+        assert isinstance(self, disnake.Client)
 
-        if not isinstance(app_command, InvokableApplicationCommand):
-            msg = "The app_command passed must be an instance of InvokableApplicationCommand"
-            raise TypeError(msg)
         if isinstance(app_command, (SubCommand, SubCommandGroup)):
             msg = (
                 "The app_command passed must be a top level command, "
@@ -341,7 +237,7 @@ class InteractionBotBase(CommonBotBase):
                 type=app_command.body.type, name=app_command.name, guild_id=guild_id
             )
             if cmd_index in self._all_app_commands:
-                raise ApplicationCommandRegistrationError(cmd_index)
+                raise errors.ApplicationCommandRegistrationError(cmd_index)
             indices.append(cmd_index)
 
         for cmd_index in indices:
@@ -350,229 +246,38 @@ class InteractionBotBase(CommonBotBase):
             # (such as hook attachments or permission modifications) apply properly
             self._all_app_commands[cmd_index] = app_command
 
-    @utils.deprecated("Use `.add_app_command` instead.")
-    def add_slash_command(self, slash_command: InvokableSlashCommand) -> None:
-        """Adds an :class:`InvokableSlashCommand` into the internal list of slash commands.
-
-        This is usually not called, instead the :meth:`.slash_command` or
-        shortcut decorators are used.
-
-        .. deprecated:: |vnext|
-            Use :meth:`add_app_command` instead.
-
-        Parameters
-        ----------
-        slash_command: :class:`InvokableSlashCommand`
-            The slash command to add.
-
-        Raises
-        ------
-        CommandRegistrationError
-            The slash command is already registered.
-        TypeError
-            The slash command passed is not an instance of :class:`InvokableSlashCommand`.
-        """
-        self.add_app_command(slash_command)
-
-    @utils.deprecated("Use `.add_app_command` instead.")
-    def add_user_command(self, user_command: InvokableUserCommand) -> None:
-        """Adds an :class:`InvokableUserCommand` into the internal list of user commands.
-
-        This is usually not called, instead the :meth:`.user_command` or
-        shortcut decorators are used.
-
-        .. deprecated:: |vnext|
-            Use :meth:`add_app_command` instead.
-
-        Parameters
-        ----------
-        user_command: :class:`InvokableUserCommand`
-            The user command to add.
-
-        Raises
-        ------
-        CommandRegistrationError
-            The user command is already registered.
-        TypeError
-            The user command passed is not an instance of :class:`InvokableUserCommand`.
-        """
-        self.add_app_command(user_command)
-
-    @utils.deprecated("Use `.add_app_command` instead.")
-    def add_message_command(self, message_command: InvokableMessageCommand) -> None:
-        """Adds an :class:`InvokableMessageCommand` into the internal list of message commands.
-
-        This is usually not called, instead the :meth:`.message_command` or
-        shortcut decorators are used.
-
-        .. deprecated:: |vnext|
-            Use :meth:`add_app_command` instead.
-
-        Parameters
-        ----------
-        message_command: :class:`InvokableMessageCommand`
-            The message command to add.
-
-        Raises
-        ------
-        CommandRegistrationError
-            The message command is already registered.
-        TypeError
-            The message command passed is not an instance of :class:`InvokableMessageCommand`.
-        """
-        self.add_app_command(message_command)
-
-    def remove_app_command(
-        self, cmd_type: ApplicationCommandType, name: str, *, guild_id: int | None
-    ) -> InvokableApplicationCommand | None:
-        """Removes an :class:`InvokableApplicationCommand` from the internal list of app commands.
-
-        .. versionadded:: |vnext|
-
-        Parameters
-        ----------
-        cmd_type: :class:`disnake.ApplicationCommandType`
-            The type of the app command to remove.
-        name: :class:`str`
-            The name of the app command to remove.
-        guild_id: :class:`int` | :data:`None`
-            The ID of the guild from which this command should be removed,
-            or :data:`None` if it's global. If ``test_guilds`` is specified in the bot constructor,
-            passing :data:`None` here will remove the command from those guilds instead.
-
-        Returns
-        -------
-        :class:`InvokableApplicationCommand` | :data:`None`
-            The app command that was removed. If no matching command was found, then :data:`None` is returned instead.
-        """
-        return self._remove_app_commands(
-            cmd_type, name, guild_ids=[guild_id] if guild_id is not None else None
-        )
-
-    def _remove_app_commands(
-        self, cmd_type: ApplicationCommandType, name: str, *, guild_ids: Sequence[int] | None
-    ) -> InvokableApplicationCommand | None:
-        # this is consistent with the behavior of command synchronisation
-        if guild_ids:
-            final_guild_ids = guild_ids
-        else:
-            # use default guilds
-            final_guild_ids = (None,) if self._test_guilds is None else self._test_guilds
-
-        result: InvokableApplicationCommand | None = None
-        for guild_id in final_guild_ids:
-            cmd_index = AppCmdIndex(type=cmd_type, name=name, guild_id=guild_id)
-            cmd = self._all_app_commands.pop(cmd_index, None)
-            if result is None:
-                result = cmd
-
-        return result
-
-    def _emulate_old_app_command_remove(self, cmd_type: ApplicationCommandType, name: str) -> Any:
-        bad_keys: list[AppCmdIndex] = []
-        for key in self._all_app_commands:
-            if key.type is cmd_type and key.name == name:
-                bad_keys.append(key)
-
-        result: InvokableApplicationCommand | None = None
-        for key in bad_keys:
-            cmd = self._all_app_commands.pop(key, None)
-            if result is None:
-                result = cmd
-
-        return result
-
-    @utils.deprecated("Use `.remove_app_command` instead.")
-    def remove_slash_command(self, name: str) -> InvokableSlashCommand | None:
-        """Removes an :class:`InvokableSlashCommand` from the internal list
-        of slash commands.
-
-        .. deprecated:: |vnext|
-            Use :meth:`remove_app_command` instead.
-
-        Parameters
-        ----------
-        name: :class:`str`
-            The name of the slash command to remove.
-
-        Returns
-        -------
-        :class:`InvokableSlashCommand` | :data:`None`
-            The slash command that was removed. If the name is not valid then :data:`None` is returned instead.
-        """
-        return self._emulate_old_app_command_remove(ApplicationCommandType.chat_input, name)
-
-    @utils.deprecated("Use `.remove_app_command` instead.")
-    def remove_user_command(self, name: str) -> InvokableUserCommand | None:
-        """Removes an :class:`InvokableUserCommand` from the internal list
-        of user commands.
-
-        .. deprecated:: |vnext|
-            Use :meth:`remove_app_command` instead.
-
-        Parameters
-        ----------
-        name: :class:`str`
-            The name of the user command to remove.
-
-        Returns
-        -------
-        :class:`InvokableUserCommand` | :data:`None`
-            The user command that was removed. If the name is not valid then :data:`None` is returned instead.
-        """
-        return self._emulate_old_app_command_remove(ApplicationCommandType.user, name)
-
-    @utils.deprecated("Use `.remove_app_command` instead.")
-    def remove_message_command(self, name: str) -> InvokableMessageCommand | None:
-        """Removes an :class:`InvokableMessageCommand` from the internal list
-        of message commands.
-
-        .. deprecated:: |vnext|
-            Use :meth:`remove_app_command` instead.
-
-        Parameters
-        ----------
-        name: :class:`str`
-            The name of the message command to remove.
-
-        Returns
-        -------
-        :class:`InvokableMessageCommand` | :data:`None`
-            The message command that was removed. If the name is not valid then :data:`None` is returned instead.
-        """
-        return self._emulate_old_app_command_remove(ApplicationCommandType.message, name)
-
+    @overload
     def _get_app_command(
-        self, cmd_type: ApplicationCommandType, name: str, *, guild_id: int | None = MISSING
+        self,
+        cmd_type: Literal[ApplicationCommandType.chat_input],
+        name: str,
+        *,
+        guild_id: int | None = None,
+    ) -> InvokableSlashCommand | None: ...
+    @overload
+    def _get_app_command(
+        self,
+        cmd_type: Literal[ApplicationCommandType.user],
+        name: str,
+        *,
+        guild_id: int | None = None,
+    ) -> InvokableUserCommand | None: ...
+    @overload
+    def _get_app_command(
+        self,
+        cmd_type: Literal[ApplicationCommandType.message],
+        name: str,
+        *,
+        guild_id: int | None = None,
+    ) -> InvokableMessageCommand | None: ...
+    def _get_app_command(
+        self, cmd_type: ApplicationCommandType, name: str, *, guild_id: int | None = None
     ) -> InvokableApplicationCommand | None:
-        if not isinstance(name, str):
-            msg = f"Expected name to be str, not {name.__class__}"
-            raise TypeError(msg)
-
-        if guild_id is not MISSING:
-            cmd_index = AppCmdIndex(type=cmd_type, name=name, guild_id=guild_id)
-            return self._all_app_commands.get(cmd_index)
-
-        # this is mostly for backwards compatibility, as previously the guild_id arg didn't exist
-        result: InvokableApplicationCommand | None = None
-        for command in self._all_app_commands.values():
-            if command.body.type != cmd_type or command.name != name:
-                continue
-
-            if result is None:
-                result = command
-            # we should check whether there's an ambiguity in command search
-            elif command is not result:
-                msg = (
-                    f"The `guild_id` argument must be provided if there are different {cmd_type._command_name}"
-                    " commands with the same name but different guilds or one of them is global."
-                )
-                raise ValueError(msg)
-
-        return result
+        cmd_index = AppCmdIndex(type=cmd_type, name=name, guild_id=guild_id)
+        return self._all_app_commands.get(cmd_index)
 
     def get_slash_command(
-        self, name: str, *, guild_id: int | None = MISSING
+        self, name: str, *, guild_id: int | None = None
     ) -> InvokableSlashCommand | SubCommandGroup | SubCommand | None:
         """Works like ``Bot.get_command``, but for slash commands.
 
@@ -611,10 +316,10 @@ class InteractionBotBase(CommonBotBase):
         cmd = self._get_app_command(ApplicationCommandType.chat_input, chain[0], guild_id=guild_id)
         if cmd is None:
             return None
-        return _match_subcommand_chain(cast("InvokableSlashCommand", cmd), chain)
+        return _match_subcommand_chain(cmd, chain)
 
     def get_user_command(
-        self, name: str, *, guild_id: int | None = MISSING
+        self, name: str, *, guild_id: int | None = None
     ) -> InvokableUserCommand | None:
         """Gets an :class:`InvokableUserCommand` from the internal list
         of user commands.
@@ -640,10 +345,10 @@ class InteractionBotBase(CommonBotBase):
         :class:`InvokableUserCommand` | :data:`None`
             The user command that was requested. If not found, returns :data:`None`.
         """
-        return self._get_app_command(ApplicationCommandType.user, name, guild_id=guild_id)  # pyright: ignore[reportReturnType]
+        return self._get_app_command(ApplicationCommandType.user, name, guild_id=guild_id)
 
     def get_message_command(
-        self, name: str, *, guild_id: int | None = MISSING
+        self, name: str, *, guild_id: int | None = None
     ) -> InvokableMessageCommand | None:
         """Gets an :class:`InvokableMessageCommand` from the internal list
         of message commands.
@@ -669,301 +374,7 @@ class InteractionBotBase(CommonBotBase):
         :class:`InvokableMessageCommand` | :data:`None`
             The message command that was requested. If not found, returns :data:`None`.
         """
-        return self._get_app_command(ApplicationCommandType.message, name, guild_id=guild_id)  # pyright: ignore[reportReturnType]
-
-    def slash_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        description: LocalizedOptional = None,
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        options: list[Option] | None = None,
-        guild_ids: Sequence[int] | None = None,
-        connectors: dict[str, str] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Any,
-    ) -> Callable[[CommandCallback], InvokableSlashCommand]:
-        r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.slash_command` and adds it to
-        the internal command list.
-
-        Parameters
-        ----------
-        name: :class:`str` | :class:`.Localized` | :data:`None`
-            The name of the slash command (defaults to function name).
-
-            .. versionchanged:: 2.5
-                Added support for localizations.
-
-        description: :class:`str` | :class:`.Localized` | :data:`None`
-            The description of the slash command. It will be visible in Discord.
-
-            .. versionchanged:: 2.5
-                Added support for localizations.
-
-        options: :class:`list`\[:class:`.Option`]
-            The list of slash command options. The options will be visible in Discord.
-            This is the old way of specifying options. Consider using :ref:`param_syntax` instead.
-        default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
-            The default required permissions for this command.
-            See :attr:`.ApplicationCommand.default_member_permissions` for details.
-
-            .. versionadded:: 2.5
-
-        nsfw: :class:`bool`
-            Whether this command is :ddocs:`age-restricted <interactions/application-commands#age-restricted-commands>`.
-            Defaults to ``False``.
-
-            .. versionadded:: 2.8
-
-        install_types: :class:`.ApplicationInstallTypes` | :data:`None`
-            The installation types where the command is available.
-            Defaults to :attr:`.ApplicationInstallTypes.guild` only.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        contexts: :class:`.InteractionContextTypes` | :data:`None`
-            The interaction contexts where the command can be used.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        auto_sync: :class:`bool`
-            Whether to automatically register the command. Defaults to ``True``
-        guild_ids: :class:`~collections.abc.Sequence`\[:class:`int`] | :data:`None`
-            If specified, the client will register the command to these guilds.
-            Otherwise the command will be registered globally, unless
-            the ``test_guilds`` parameter is specified in the bot constructor, in which case
-            this command will be registered to those guilds.
-        connectors: :class:`dict`\[:class:`str`, :class:`str`]
-            Binds function names to option names. If the name
-            of an option already matches the corresponding function param,
-            you don't have to specify the connectors. Connectors template:
-            ``{"option-name": "param_name", ...}``.
-            If you're using :ref:`param_syntax`, you don't need to specify this.
-        extras: :class:`dict`\[:class:`str`, :data:`~typing.Any`]
-            A dict of user provided extras to attach to the command.
-
-            .. note::
-                This object may be copied by the library.
-
-            .. versionadded:: 2.5
-
-        Returns
-        -------
-        :class:`~collections.abc.Callable`\[..., :class:`InvokableSlashCommand`]
-            A decorator that converts the provided method into an InvokableSlashCommand, adds it to the bot, then returns it.
-        """
-
-        def decorator(func: CommandCallback) -> InvokableSlashCommand:
-            result = slash_command(
-                name=name,
-                description=description,
-                options=options,
-                default_member_permissions=default_member_permissions,
-                nsfw=nsfw,
-                install_types=install_types,
-                contexts=contexts,
-                guild_ids=guild_ids,
-                connectors=connectors,
-                auto_sync=auto_sync,
-                **kwargs,
-            )(func)
-            self.add_app_command(result)
-            return result
-
-        return decorator
-
-    def user_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[[InteractionCommandCallback[UserCommandInteraction, P]], InvokableUserCommand]:
-        r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.user_command` and adds it to
-        the internal command list.
-
-        Parameters
-        ----------
-        name: :class:`str` | :class:`.Localized` | :data:`None`
-            The name of the user command (defaults to function name).
-
-            .. versionchanged:: 2.5
-                Added support for localizations.
-
-        default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
-            The default required permissions for this command.
-            See :attr:`.ApplicationCommand.default_member_permissions` for details.
-
-            .. versionadded:: 2.5
-
-        nsfw: :class:`bool`
-            Whether this command is :ddocs:`age-restricted <interactions/application-commands#age-restricted-commands>`.
-            Defaults to ``False``.
-
-            .. versionadded:: 2.8
-
-        install_types: :class:`.ApplicationInstallTypes` | :data:`None`
-            The installation types where the command is available.
-            Defaults to :attr:`.ApplicationInstallTypes.guild` only.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        contexts: :class:`.InteractionContextTypes` | :data:`None`
-            The interaction contexts where the command can be used.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        auto_sync: :class:`bool`
-            Whether to automatically register the command. Defaults to ``True``.
-        guild_ids: :class:`~collections.abc.Sequence`\[:class:`int`] | :data:`None`
-            If specified, the client will register the command to these guilds.
-            Otherwise the command will be registered globally, unless
-            the ``test_guilds`` parameter is specified in the bot constructor, in which case
-            this command will be registered to those guilds.
-        extras: :class:`dict`\[:class:`str`, :data:`~typing.Any`]
-            A dict of user provided extras to attach to the command.
-
-            .. note::
-                This object may be copied by the library.
-
-            .. versionadded:: 2.5
-
-        Returns
-        -------
-        :class:`~collections.abc.Callable`\[..., :class:`InvokableUserCommand`]
-            A decorator that converts the provided method into an InvokableUserCommand, adds it to the bot, then returns it.
-        """
-
-        def decorator(
-            func: InteractionCommandCallback[UserCommandInteraction, P],
-        ) -> InvokableUserCommand:
-            result = user_command(
-                name=name,
-                default_member_permissions=default_member_permissions,
-                nsfw=nsfw,
-                install_types=install_types,
-                contexts=contexts,
-                guild_ids=guild_ids,
-                auto_sync=auto_sync,
-                **kwargs,
-            )(func)
-            self.add_app_command(result)
-            return result
-
-        return decorator
-
-    def message_command(
-        self,
-        *,
-        name: LocalizedOptional = None,
-        default_member_permissions: Permissions | int | None = None,
-        nsfw: bool | None = None,
-        install_types: ApplicationInstallTypes | None = None,
-        contexts: InteractionContextTypes | None = None,
-        guild_ids: Sequence[int] | None = None,
-        auto_sync: bool | None = None,
-        **kwargs: Unpack[_AppCommandArgs],
-    ) -> Callable[
-        [InteractionCommandCallback[MessageCommandInteraction, P]], InvokableMessageCommand
-    ]:
-        r"""A shortcut decorator that invokes :func:`~disnake.ext.commands.message_command` and adds it to
-        the internal command list.
-
-        Parameters
-        ----------
-        name: :class:`str` | :class:`.Localized` | :data:`None`
-            The name of the message command (defaults to function name).
-
-            .. versionchanged:: 2.5
-                Added support for localizations.
-
-        default_member_permissions: :class:`.Permissions` | :class:`int` | :data:`None`
-            The default required permissions for this command.
-            See :attr:`.ApplicationCommand.default_member_permissions` for details.
-
-            .. versionadded:: 2.5
-
-        nsfw: :class:`bool`
-            Whether this command is :ddocs:`age-restricted <interactions/application-commands#age-restricted-commands>`.
-            Defaults to ``False``.
-
-            .. versionadded:: 2.8
-
-        install_types: :class:`.ApplicationInstallTypes` | :data:`None`
-            The installation types where the command is available.
-            Defaults to :attr:`.ApplicationInstallTypes.guild` only.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        contexts: :class:`.InteractionContextTypes` | :data:`None`
-            The interaction contexts where the command can be used.
-            Only available for global commands.
-
-            See :ref:`app_command_contexts` for details.
-
-            .. versionadded:: 2.10
-
-        auto_sync: :class:`bool`
-            Whether to automatically register the command. Defaults to ``True``
-        guild_ids: :class:`~collections.abc.Sequence`\[:class:`int`] | :data:`None`
-            If specified, the client will register the command to these guilds.
-            Otherwise the command will be registered globally, unless
-            the ``test_guilds`` parameter is specified in the bot constructor, in which case
-            this command will be registered to those guilds.
-        extras: :class:`dict`\[:class:`str`, :data:`~typing.Any`]
-            A dict of user provided extras to attach to the command.
-
-            .. note::
-                This object may be copied by the library.
-
-            .. versionadded:: 2.5
-
-        Returns
-        -------
-        :class:`~collections.abc.Callable`\[..., :class:`InvokableMessageCommand`]
-            A decorator that converts the provided method into an InvokableMessageCommand, adds it to the bot, then returns it.
-        """
-
-        def decorator(
-            func: InteractionCommandCallback[MessageCommandInteraction, P],
-        ) -> InvokableMessageCommand:
-            result = message_command(
-                name=name,
-                default_member_permissions=default_member_permissions,
-                nsfw=nsfw,
-                install_types=install_types,
-                contexts=contexts,
-                guild_ids=guild_ids,
-                auto_sync=auto_sync,
-                **kwargs,
-            )(func)
-            self.add_app_command(result)
-            return result
-
-        return decorator
+        return self._get_app_command(ApplicationCommandType.message, name, guild_id=guild_id)
 
     # command synchronisation
 
@@ -990,8 +401,7 @@ class InteractionBotBase(CommonBotBase):
 
     async def _cache_application_commands(self) -> None:
         if not isinstance(self, disnake.Client):
-            msg = "This method is only usable in disnake.Client subclasses"
-            raise NotImplementedError(msg)
+            raise NotImplementedError
 
         _, guilds = self._ordered_unsynced_commands()
 
@@ -1004,7 +414,7 @@ class InteractionBotBase(CommonBotBase):
         # However, our approach has blind spots. We deal with them in :meth:`process_application_commands`.
 
         try:
-            commands = await self.fetch_global_commands(with_localizations=True)
+            commands = await self._connection.fetch_global_commands(with_localizations=True)
             self._connection._global_application_commands = {
                 command.id: command for command in commands
             }
@@ -1012,7 +422,9 @@ class InteractionBotBase(CommonBotBase):
             pass
         for guild_id in guilds:
             try:
-                commands = await self.fetch_guild_commands(guild_id, with_localizations=True)
+                commands = await self._connection.fetch_guild_commands(
+                    guild_id, with_localizations=True
+                )
                 if commands:
                     self._connection._guild_application_commands[guild_id] = {
                         command.id: command for command in commands
@@ -1022,8 +434,7 @@ class InteractionBotBase(CommonBotBase):
 
     async def _sync_application_commands(self) -> None:
         if not isinstance(self, disnake.Client):
-            msg = "This method is only usable in disnake.Client subclasses"
-            raise NotImplementedError(msg)
+            raise NotImplementedError
 
         if not self._command_sync_flags._sync_enabled or self._is_closed or self.loop.is_closed():
             return
@@ -1056,7 +467,7 @@ class InteractionBotBase(CommonBotBase):
                 # Notice that we don't do any API requests if there're no changes.
                 to_send = _get_to_send_from_diff(diff)
                 try:
-                    await self.bulk_overwrite_global_commands(to_send)
+                    await self._connection.bulk_overwrite_global_commands(to_send)
                 except Exception as e:
                     warnings.warn(
                         f"Failed to overwrite global commands due to {e}", SyncWarning, stacklevel=1
@@ -1088,7 +499,7 @@ class InteractionBotBase(CommonBotBase):
                 if update_required:
                     to_send = _get_to_send_from_diff(diff)
                     try:
-                        await self.bulk_overwrite_guild_commands(guild_id, to_send)
+                        await self._connection.bulk_overwrite_guild_commands(guild_id, to_send)
                     except Exception as e:
                         warnings.warn(
                             f"Failed to overwrite commands in <Guild id={guild_id}> due to {e}",
@@ -1113,391 +524,16 @@ class InteractionBotBase(CommonBotBase):
 
     async def _prepare_application_commands(self) -> None:
         if not isinstance(self, disnake.Client):
-            msg = "Command sync is only possible in disnake.Client subclasses"
-            raise NotImplementedError(msg)
+            raise NotImplementedError
 
         async with self._sync_queued:
             await self.wait_until_first_connect()
             await self._cache_application_commands()
             await self._sync_application_commands()
 
-    async def _delayed_command_sync(self) -> None:
-        if not isinstance(self, disnake.Client):
-            msg = "This method is only usable in disnake.Client subclasses"
-            raise NotImplementedError(msg)
-
-        if (
-            not self._command_sync_flags._sync_enabled
-            or self._sync_queued.locked()
-            or not self.is_ready()
-            or self._is_closed
-            or self.loop.is_closed()
-        ):
-            return
-        # We don't do this task on login or in parallel with a similar task
-        # Wait a little bit, maybe other cogs are loading
-        async with self._sync_queued:
-            await asyncio.sleep(2)
-            await self._sync_application_commands()
-
-    def _schedule_app_command_preparation(self) -> None:
-        if not isinstance(self, disnake.Client):
-            msg = "Command sync is only possible in disnake.Client subclasses"
-            raise NotImplementedError(msg)
-
-        self.loop.create_task(
-            self._prepare_application_commands(), name="disnake: app_command_preparation"
-        )
-
-    def _schedule_delayed_command_sync(self) -> None:
-        if not isinstance(self, disnake.Client):
-            msg = "This method is only usable in disnake.Client subclasses"
-            raise NotImplementedError(msg)
-
-        self.loop.create_task(self._delayed_command_sync(), name="disnake: delayed_command_sync")
-
-    # Error handlers
-
-    async def on_slash_command_error(
-        self, interaction: ApplicationCommandInteraction, exception: errors.CommandError
-    ) -> None:
-        """|coro|
-
-        The default slash command error handler provided by the bot.
-
-        By default this prints to :data:`sys.stderr` however it could be
-        overridden to have a different implementation.
-
-        This only fires if you do not specify any listeners for slash command error.
-        """
-        if self.extra_events.get("on_slash_command_error", None):
-            return
-
-        command = interaction.application_command
-        if command and command.has_error_handler():
-            return
-
-        print(f"Ignoring exception in slash command {command.name!r}:", file=sys.stderr)
-        traceback.print_exception(
-            type(exception), exception, exception.__traceback__, file=sys.stderr
-        )
-
-    async def on_user_command_error(
-        self, interaction: ApplicationCommandInteraction, exception: errors.CommandError
-    ) -> None:
-        """|coro|
-
-        Similar to :meth:`on_slash_command_error() <Bot.on_slash_command_error>` but for user commands.
-        """
-        if self.extra_events.get("on_user_command_error", None):
-            return
-        command = interaction.application_command
-        if command and command.has_error_handler():
-            return
-        print(f"Ignoring exception in user command {command.name!r}:", file=sys.stderr)
-        traceback.print_exception(
-            type(exception), exception, exception.__traceback__, file=sys.stderr
-        )
-
-    async def on_message_command_error(
-        self, interaction: ApplicationCommandInteraction, exception: errors.CommandError
-    ) -> None:
-        """|coro|
-
-        Similar to :meth:`on_slash_command_error() <Bot.on_slash_command_error>` but for message commands.
-        """
-        if self.extra_events.get("on_message_command_error", None):
-            return
-        command = interaction.application_command
-        if command and command.has_error_handler():
-            return
-        print(f"Ignoring exception in message command {command.name!r}:", file=sys.stderr)
-        traceback.print_exception(
-            type(exception), exception, exception.__traceback__, file=sys.stderr
-        )
-
-    # global check registration
-
-    def add_app_command_check(
-        self,
-        func: AppCheck,
-        *,
-        call_once: bool = False,
-        slash_commands: bool = False,
-        user_commands: bool = False,
-        message_commands: bool = False,
-    ) -> None:
-        """Adds a global application command check to the bot.
-
-        This is the non-decorator interface to :func:`.app_check`,
-        :meth:`.slash_command_check` and etc.
-
-        You must specify at least one of the bool parameters, otherwise
-        the check won't be added.
-
-        Parameters
-        ----------
-        func
-            The function that will be used as a global check.
-        call_once: :class:`bool`
-            Whether the function should only be called once per invoke call.
-        slash_commands: :class:`bool`
-            Whether this check is for slash commands.
-        user_commands: :class:`bool`
-            Whether this check is for user commands.
-        message_commands: :class:`bool`
-            Whether this check is for message commands.
-        """
-        if slash_commands:
-            if call_once:
-                self._slash_command_check_once.append(func)
-            else:
-                self._slash_command_checks.append(func)
-
-        if user_commands:
-            if call_once:
-                self._user_command_check_once.append(func)
-            else:
-                self._user_command_checks.append(func)
-
-        if message_commands:
-            if call_once:
-                self._message_command_check_once.append(func)
-            else:
-                self._message_command_checks.append(func)
-
-    def remove_app_command_check(
-        self,
-        func: AppCheck,
-        *,
-        call_once: bool = False,
-        slash_commands: bool = False,
-        user_commands: bool = False,
-        message_commands: bool = False,
-    ) -> None:
-        """Removes a global application command check from the bot.
-
-        This function is idempotent and will not raise an exception
-        if the function is not in the global checks.
-
-        You must specify at least one of the bool parameters, otherwise
-        the check won't be removed.
-
-        Parameters
-        ----------
-        func
-            The function to remove from the global checks.
-        call_once: :class:`bool`
-            Whether the function was added with ``call_once=True`` in
-            the :meth:`.Bot.add_app_command_check` call.
-        slash_commands: :class:`bool`
-            Whether this check was for slash commands.
-        user_commands: :class:`bool`
-            Whether this check was for user commands.
-        message_commands: :class:`bool`
-            Whether this check was for message commands.
-        """
-        if slash_commands:
-            check_list = self._slash_command_check_once if call_once else self._slash_command_checks
-            try:
-                check_list.remove(func)
-            except ValueError:
-                pass
-
-        if user_commands:
-            check_list = self._user_command_check_once if call_once else self._user_command_checks
-            try:
-                check_list.remove(func)
-            except ValueError:
-                pass
-
-        if message_commands:
-            check_list = (
-                self._message_command_check_once if call_once else self._message_command_checks
-            )
-            try:
-                check_list.remove(func)
-            except ValueError:
-                pass
-
-    def slash_command_check(self, func: T) -> T:
-        """Similar to :meth:`.check` but for slash commands."""
-        # T was used instead of Check to ensure the type matches on return
-        self.add_app_command_check(func, slash_commands=True)  # pyright: ignore[reportArgumentType]
-        return func
-
-    def slash_command_check_once(self, func: CFT) -> CFT:
-        """Similar to :meth:`.check_once` but for slash commands."""
-        self.add_app_command_check(func, call_once=True, slash_commands=True)
-        return func
-
-    def user_command_check(self, func: T) -> T:
-        """Similar to :meth:`.check` but for user commands."""
-        # T was used instead of Check to ensure the type matches on return
-        self.add_app_command_check(func, user_commands=True)  # pyright: ignore[reportArgumentType]
-        return func
-
-    def user_command_check_once(self, func: CFT) -> CFT:
-        """Similar to :meth:`.check_once` but for user commands."""
-        self.add_app_command_check(func, call_once=True, user_commands=True)
-        return func
-
-    def message_command_check(self, func: T) -> T:
-        """Similar to :meth:`.check` but for message commands."""
-        # T was used instead of Check to ensure the type matches on return
-        self.add_app_command_check(func, message_commands=True)  # pyright: ignore[reportArgumentType]
-        return func
-
-    def message_command_check_once(self, func: CFT) -> CFT:
-        """Similar to :meth:`.check_once` but for message commands."""
-        self.add_app_command_check(func, call_once=True, message_commands=True)
-        return func
-
-    def application_command_check(
-        self,
-        *,
-        call_once: bool = False,
-        slash_commands: bool = False,
-        user_commands: bool = False,
-        message_commands: bool = False,
-    ) -> Callable[
-        [Callable[[ApplicationCommandInteraction], Any]],
-        Callable[[ApplicationCommandInteraction], Any],
-    ]:
-        r"""A decorator that adds a global application command check to the bot.
-
-        A global check is similar to a :func:`check` that is applied
-        on a per command basis except it is run before any application command checks
-        have been verified and applies to every application command the bot has.
-
-        .. note::
-
-            This function can either be a regular function or a coroutine.
-
-        Similar to a command :func:`check`\, this takes a single parameter
-        of type :class:`.ApplicationCommandInteraction` and can only raise exceptions inherited from
-        :exc:`CommandError`.
-
-        Example
-        -------
-
-        .. code-block:: python3
-
-            @bot.application_command_check()
-            def check_app_commands(inter):
-                return inter.channel_id in whitelisted_channels
-
-        Parameters
-        ----------
-        call_once: :class:`bool`
-            Whether the function should only be called once per invoke call.
-        slash_commands: :class:`bool`
-            Whether this check is for slash commands.
-        user_commands: :class:`bool`
-            Whether this check is for user commands.
-        message_commands: :class:`bool`
-            Whether this check is for message commands.
-        """
-        if not (slash_commands or user_commands or message_commands):
-            slash_commands = True
-            user_commands = True
-            message_commands = True
-
-        def decorator(
-            func: Callable[[ApplicationCommandInteraction], Any],
-        ) -> Callable[[ApplicationCommandInteraction], Any]:
-            # T was used instead of Check to ensure the type matches on return
-            self.add_app_command_check(
-                func,
-                call_once=call_once,
-                slash_commands=slash_commands,
-                user_commands=user_commands,
-                message_commands=message_commands,
-            )
-            return func
-
-        return decorator
-
-    async def application_command_can_run(
-        self, inter: ApplicationCommandInteraction, *, call_once: bool = False
-    ) -> bool:
-        if inter.data.type is ApplicationCommandType.chat_input:
-            checks = self._slash_command_check_once if call_once else self._slash_command_checks
-        elif inter.data.type is ApplicationCommandType.user:
-            checks = self._user_command_check_once if call_once else self._user_command_checks
-        elif inter.data.type is ApplicationCommandType.message:
-            checks = self._message_command_check_once if call_once else self._message_command_checks
-        else:
-            return True
-
-        if len(checks) == 0:
-            return True
-
-        return await disnake.utils.async_all(f(inter) for f in checks)
-
-    def before_slash_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.before_invoke` but for slash commands,
-        and it takes an :class:`.ApplicationCommandInteraction` as its only parameter.
-        """
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The pre-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._before_slash_command_invoke = coro
-        return coro
-
-    def after_slash_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.after_invoke` but for slash commands,
-        and it takes an :class:`.ApplicationCommandInteraction` as its only parameter.
-        """
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The post-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._after_slash_command_invoke = coro
-        return coro
-
-    def before_user_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.before_slash_command_invoke` but for user commands."""
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The pre-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._before_user_command_invoke = coro
-        return coro
-
-    def after_user_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.after_slash_command_invoke` but for user commands."""
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The post-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._after_user_command_invoke = coro
-        return coro
-
-    def before_message_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.before_slash_command_invoke` but for message commands."""
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The pre-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._before_message_command_invoke = coro
-        return coro
-
-    def after_message_command_invoke(self, coro: CFT) -> CFT:
-        """Similar to :meth:`Bot.after_slash_command_invoke` but for message commands."""
-        if not inspect.iscoroutinefunction(coro):
-            msg = "The post-invoke hook must be a coroutine function."
-            raise TypeError(msg)
-
-        self._after_message_command_invoke = coro
-        return coro
-
     # command processing
 
-    async def process_app_command_autocompletion(
-        self, inter: ApplicationCommandInteraction
-    ) -> None:
+    async def process_app_command_autocompletion(self, inter: CommandInteraction) -> None:
         """|coro|
 
         This function processes the application command autocompletions.
@@ -1524,13 +560,10 @@ class InteractionBotBase(CommonBotBase):
         if not isinstance(slash_command, InvokableSlashCommand):
             return
 
-        inter.application_command = slash_command
         if slash_command.guild_ids is None or inter.guild_id in slash_command.guild_ids:
             await slash_command._call_relevant_autocompleter(inter)
 
-    async def process_application_commands(
-        self, interaction: ApplicationCommandInteraction
-    ) -> None:
+    async def process_application_commands(self, interaction: CommandInteraction) -> None:
         """|coro|
 
         This function processes the application commands that have been registered
@@ -1594,19 +627,13 @@ class InteractionBotBase(CommonBotBase):
 
         self.dispatch(event_name, interaction)
         try:
-            if await self.application_command_can_run(interaction, call_once=True):
-                await app_command.invoke(interaction)
-                self.dispatch(f"{event_name}_completion", interaction)
-            else:
-                msg = "The global check_once functions failed."
-                raise errors.CheckFailure(msg)
-        except errors.CommandError as exc:
-            await app_command.dispatch_error(interaction, exc)
+            await app_command.invoke(interaction)
+            self.dispatch(f"{event_name}_completion", interaction)
+        except errors.CommandError:
+            pass
 
-    async def on_application_command(self, interaction: ApplicationCommandInteraction) -> None:
+    async def on_application_command(self, interaction: CommandInteraction) -> None:
         await self.process_application_commands(interaction)
 
-    async def on_application_command_autocomplete(
-        self, interaction: ApplicationCommandInteraction
-    ) -> None:
+    async def on_application_command_autocomplete(self, interaction: CommandInteraction) -> None:
         await self.process_app_command_autocompletion(interaction)

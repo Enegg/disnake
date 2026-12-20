@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import copy
 from abc import ABC
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, runtime_checkable
 
 from . import utils
@@ -262,23 +261,6 @@ class GuildChannel(ABC):
         tmp = self._overwrites
         if tmp:
             tmp[everyone_index], tmp[0] = tmp[0], tmp[everyone_index]
-
-    @property
-    def changed_roles(self) -> list[Role]:
-        r""":class:`list`\[:class:`.Role`]: Returns a list of roles that have been overridden from
-        their default values in the :attr:`.Guild.roles` attribute.
-        """
-        ret: list[Role] = []
-        g = self.guild
-        for overwrite in filter(lambda o: o.is_role(), self._overwrites):
-            role = g.get_role(overwrite.id)
-            if role is None:
-                continue
-
-            role = copy.copy(role)
-            role.permissions.handle_overwrite(overwrite.allow, overwrite.deny)
-            ret.append(role)
-        return ret
 
     @property
     def mention(self) -> str:
@@ -626,12 +608,10 @@ class Messageable:
         self,
         content: str | None = None,
         *,
-        tts: bool = False,
-        embeds: Embed | list[Embed] | None = None,
-        files: File | list[File] | None = None,
+        embeds: Embed | Sequence[Embed] = (),
+        files: File | Sequence[File] = (),
         nonce: str | int | None = None,
-        suppress_embeds: bool | None = None,
-        flags: MessageFlags | None = None,
+        flags: MessageFlags = MessageFlags(),  # noqa: B008
         allowed_mentions: AllowedMentions | None = None,
         reference: Message | MessageReference | PartialMessage | None = None,
         mention_author: bool | None = None,
@@ -711,13 +691,7 @@ class Messageable:
             .. note::
                 Passing v2 components here automatically sets the :attr:`~.MessageFlags.is_components_v2` flag.
                 Setting this flag cannot be reverted. Note that this also disables the
-                ``content``, ``embeds``, ``stickers``, ``poll``, and ``shared_client_theme`` fields.
-
-        suppress_embeds: :class:`bool`
-            Whether to suppress embeds for the message. This hides
-            all the embeds from the UI if set to ``True``.
-
-            .. versionadded:: 2.5
+                ``content``, ``embeds``, ``stickers``, and ``poll`` fields.
 
         flags: :class:`.MessageFlags`
             The flags to set for this message.
@@ -748,12 +722,10 @@ class Messageable:
 
         with handle_message_parameters_dict(
             content=content,
-            tts=tts,
             nonce=nonce,
-            suppress_embeds=suppress_embeds,
-            flags=flags if flags is not None else MISSING,
-            files=files if files is not None else MISSING,
-            embeds=embeds if embeds is not None else MISSING,
+            flags=flags,
+            files=files,
+            embeds=embeds,
             components=components if components is not None else MISSING,
             reference=reference,
             allowed_mentions=allowed_mentions,

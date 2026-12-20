@@ -18,7 +18,6 @@ from typing import (
     TypeAlias,
     TypeVar,
     cast,
-    overload,
 )
 from urllib.parse import quote as _uriquote
 
@@ -43,7 +42,7 @@ _log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from typing_extensions import Never, Self
+    from typing_extensions import Self
 
     from .enums import InteractionResponseType
     from .file import File
@@ -265,7 +264,7 @@ class HTTPClient:
     ) -> None:
         self.loop: asyncio.AbstractEventLoop = loop
         self.connector = connector
-        self.__session: aiohttp.ClientSession = MISSING  # filled in static_login
+        self.session: aiohttp.ClientSession = MISSING  # filled in static_login
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._global_over: asyncio.Event = asyncio.Event()
         self._global_over.set()
@@ -280,8 +279,8 @@ class HTTPClient:
         self.user_agent: str = USER_AGENT
 
     def recreate(self) -> None:
-        if self.__session.closed:
-            self.__session = aiohttp.ClientSession(
+        if self.session.closed:
+            self.session = aiohttp.ClientSession(
                 connector=self.connector,
                 ws_response_class=DiscordClientWebSocketResponse,
                 headers={
@@ -289,7 +288,9 @@ class HTTPClient:
                 },
             )
 
-    async def ws_connect(self, url: str, *, compress: int = 0) -> aiohttp.ClientWebSocketResponse:
+    async def ws_connect(
+        self, url: str, *, compress: int = 0
+    ) -> aiohttp.ClientWebSocketResponse[bool]:
         timeout = cast(
             "Any",
             aiohttp.ClientWSTimeout(ws_close=30.0)  # pyright: ignore[reportCallIssue]
@@ -299,7 +300,7 @@ class HTTPClient:
 
         # in Python 3.10, ws_connect() returns a `Response[bool]` instead of `Response[Literal[True]]`,
         # so this explicit annotation is required to avoid typing issues
-        ws: aiohttp.ClientWebSocketResponse[Any] = await self.__session.ws_connect(
+        ws: aiohttp.ClientWebSocketResponse[Any] = await self.session.ws_connect(
             url,
             proxy_auth=self.proxy_auth,
             proxy=self.proxy,
@@ -317,8 +318,8 @@ class HTTPClient:
         self,
         route: Route,
         *,
-        files: Sequence[File] | None = None,
-        form: Iterable[Mapping[str, Any]] | None = None,
+        files: Sequence[File] = (),
+        form: Iterable[Mapping[str, Any]] = (),
         reason: str | None = None,
         # note: _RequestOptions requires aiohttp>=3.10, but its absence on <3.10 shouldn't cause
         # issues thanks to __future__, besides resulting in **kwargs: Unknown
@@ -380,7 +381,7 @@ class HTTPClient:
                     kwargs["data"] = form_data
 
                 try:
-                    async with self.__session.request(method, url, **kwargs) as response:
+                    async with self.session.request(method, url, **kwargs) as response:
                         _log.debug(
                             "%s %s with %s has returned %s",
                             method,
@@ -478,7 +479,7 @@ class HTTPClient:
             raise RuntimeError(msg)
 
     async def get_from_cdn(self, url: str) -> bytes:
-        async with self.__session.get(url) as resp:
+        async with self.session.get(url) as resp:
             if resp.status == 200:
                 return await resp.read()
             elif resp.status == 404:
@@ -491,14 +492,14 @@ class HTTPClient:
     # state management
 
     async def close(self) -> None:
-        if self.__session:
-            await self.__session.close()
+        if self.session:
+            await self.session.close()
 
     # login management
 
     async def static_login(self, token: str) -> user.User:
         # Necessary to get aiohttp to stop complaining about session creation
-        self.__session = aiohttp.ClientSession(
+        self.session = aiohttp.ClientSession(
             connector=self.connector,
             ws_response_class=DiscordClientWebSocketResponse,
             headers={
@@ -567,44 +568,45 @@ class HTTPClient:
 
         return self.request(Route("POST", "/users/@me/channels"), json=payload)
 
-    @overload
     def send_message(
         self,
         channel_id: Snowflake,
         /,
         *,
-        tts: bool = False,
         embeds: list[embed.Embed] | None = None,
         files: Sequence[File] | None = None,
         nonce: str | int | None = None,
         allowed_mentions: message.AllowedMentions | None = None,
         message_reference: message.MessageReference | None = None,
-        stickers: Sequence[Snowflake] | None = None,
         components: Sequence[components.Component] | None = None,
-        poll: poll.PollCreatePayload | None = None,
-        shared_client_theme: message.SharedClientTheme | None = None,
-        flags: int | None = None,
-    ) -> Response[message.Message]: ...
-
-    @overload
-    def send_message(self: Never, channel_id: Never, /) -> Response[message.Message]: ...
-
-    def send_message(
-        self,
-        channel_id: Snowflake,
-        /,
-        *,
-        files: Sequence[File] | None = None,
-        **fields: Any,
+        flags: int = 0,
     ) -> Response[message.Message]:
         r = Route("POST", "/channels/{channel_id}/messages", channel_id=channel_id)
+        payload: dict[str, Any] = {}
 
-        fields = {k: v for k, v in fields.items() if v is not None}
+        if embeds:
+            payload["embeds"] = embeds
+
+        if nonce:
+            payload["nonce"] = nonce
+
+        if allowed_mentions:
+            payload["allowed_mentions"] = allowed_mentions
+
+        if message_reference:
+            payload["message_reference"] = message_reference
+
+        if components:
+            payload["components"] = components
+
+        if flags:
+            payload["flags"] = flags
 
         if files:
-            multipart = to_multipart_with_attachments(fields, files)
+            multipart = to_multipart_with_attachments(payload, files)
             return self.request(r, form=multipart, files=files)
-        return self.request(r, json=fields)
+
+        return self.request(r, json=payload)
 
     def send_typing(self, channel_id: Snowflake) -> Response[None]:
         return self.request(Route("POST", "/channels/{channel_id}/typing", channel_id=channel_id))

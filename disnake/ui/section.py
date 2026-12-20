@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, TypeAlias, cast
 from ..components import Section as SectionComponent
 from ..enums import ComponentType
 from ..utils import copy_doc
-from .item import UIComponent, ensure_ui_component
+from .item import UIComponent
 from .text_display import TextDisplay
 
 if TYPE_CHECKING:
@@ -64,10 +64,9 @@ class Section(UIComponent):
         # this list can be modified without any runtime checks later on,
         # just assume the user knows what they're doing at that point
         self.children: list[TextDisplay] = [
-            TextDisplay(c) if isinstance(c, str) else ensure_ui_component(c, "components")
-            for c in components
+            TextDisplay(c) if isinstance(c, str) else c for c in components
         ]
-        self.accessory: SectionAccessoryUIComponent = ensure_ui_component(accessory, "accessory")
+        self.accessory: SectionAccessoryUIComponent = accessory
 
     # these are reimplemented here to store the value in a separate attribute,
     # since `Section` lazily constructs `_underlying`, unlike most components

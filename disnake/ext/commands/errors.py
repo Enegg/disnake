@@ -12,14 +12,13 @@ from disnake.utils import humanize_list
 if TYPE_CHECKING:
     from inspect import Parameter
 
-    from disnake import ApplicationCommandInteraction, Message
+    from disnake import Message
     from disnake.abc import GuildChannel
     from disnake.threads import Thread
     from disnake.types.snowflake import Snowflake, SnowflakeList
 
     from ._types import Coro
     from .base_core import AppCmdIndex
-    from .cooldowns import BucketType, Cooldown
 
 
 __all__ = (

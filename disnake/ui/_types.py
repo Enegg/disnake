@@ -43,4 +43,4 @@ ModalRootComponent: TypeAlias = Union["TextDisplay", "Label"]
 
 
 MessageComponents: TypeAlias = Sequence[MessageRootComponent]
-ModalComponents: TypeAlias = ModalRootComponent | Sequence[ModalRootComponent]
+ModalComponents: TypeAlias = Sequence[ModalRootComponent]
