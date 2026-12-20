@@ -23,9 +23,7 @@ from .channel import (
     GroupChannel,
     MediaChannel,
     PartialMessageable,
-    StageChannel,
     TextChannel,
-    VoiceChannel,
     _guild_channel_factory,
     _threaded_channel_factory,
 )
@@ -73,7 +71,7 @@ if TYPE_CHECKING:
     from .app_commands import APIApplicationCommand, ApplicationCommand
     from .client import Client
     from .gateway import DiscordWebSocket
-    from .guild import GuildChannel, VocalGuildChannel
+    from .guild import GuildChannel
     from .http import HTTPClient
     from .types import gateway
     from .types.activity import Activity as ActivityPayload
@@ -85,7 +83,7 @@ if TYPE_CHECKING:
     from .types.user import User as UserPayload
     from .types.webhook import Webhook as WebhookPayload
 
-    Channel: TypeAlias = GuildChannel | VocalGuildChannel | PrivateChannel
+    Channel: TypeAlias = GuildChannel | PrivateChannel
     PartialChannel: TypeAlias = Channel | PartialMessageable
 
 T = TypeVar("T")
@@ -680,7 +678,7 @@ class ConnectionState:
 
         if channel:
             # we ensure that the channel is a type that implements last_message_id
-            if channel.__class__ in (TextChannel, Thread, VoiceChannel, StageChannel):
+            if channel.__class__ in (TextChannel, Thread):
                 channel.last_message_id = message.id  # pyright: ignore[reportAttributeAccessIssue]
             # Essentially, messages *don't* count towards message_count, if:
             # - they're the thread starter message
@@ -962,12 +960,6 @@ class ConnectionState:
 
         guild._remove_channel(channel)
         self.dispatch("guild_channel_delete", channel)
-
-        if channel.type in (ChannelType.voice, ChannelType.stage_voice):
-            for event_id, scheduled_event in list(guild._scheduled_events.items()):
-                if scheduled_event.channel_id == channel_id:
-                    guild._scheduled_events.pop(event_id)
-                    self.dispatch("guild_scheduled_event_delete", scheduled_event)
 
     def parse_channel_update(self, data: gateway.ChannelUpdateEvent) -> None:
         channel_type = try_enum(ChannelType, data.get("type"))
@@ -1526,7 +1518,7 @@ class ConnectionState:
                 self.dispatch("typing", channel, member, timestamp)
 
     def _get_reaction_user(self, channel: MessageableChannel, user_id: int) -> User | Member | None:
-        if isinstance(channel, (TextChannel, VoiceChannel, Thread, StageChannel)):
+        if isinstance(channel, (TextChannel, Thread)):
             return channel.guild.get_member(user_id)
         return self.get_user(user_id)
 

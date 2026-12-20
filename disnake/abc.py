@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from .guild import Guild, GuildChannel as AnyGuildChannel, GuildMessageable
     from .member import Member
     from .message import Message, MessageReference, PartialMessage
-    from .poll import Poll
     from .state import ConnectionState
     from .types.channel import (
         GuildChannel as GuildChannelPayload,
@@ -637,7 +636,6 @@ class Messageable:
         reference: Message | MessageReference | PartialMessage | None = None,
         mention_author: bool | None = None,
         components: MessageComponents | None = None,
-        poll: Poll | None = None,
     ) -> Message:
         r"""|coro|
 
@@ -645,8 +643,7 @@ class Messageable:
 
         The content must be a type that can convert to a string through ``str(content)``.
 
-        At least one of ``content``, ``embed``/``embeds``, ``file``/``files``,
-        ``components``, ``poll`` or ``view`` must be provided.
+        At least one of ``content``, ``embeds``, ``files``, or ``components`` must be provided.
 
         To upload a single file, the ``file`` parameter should be used with a
         single :class:`~disnake.File` object. To upload multiple files, the ``files``
@@ -732,32 +729,12 @@ class Messageable:
 
             .. versionadded:: 2.9
 
-        poll: :class:`.Poll`
-            The poll to send with the message.
-
-            .. versionadded:: 2.10
-
-        shared_client_theme: :class:`.SharedClientTheme`
-            The custom client-side theme to share with the message.
-
-            .. versionadded:: |vnext|
-
         Raises
         ------
         HTTPException
             Sending the message failed.
         Forbidden
             You do not have the proper permissions to send the message.
-        TypeError
-            Specified both ``file`` and ``files``,
-            or you specified both ``embed`` and ``embeds``,
-            or you specified both ``view`` and ``components``,
-            or the ``reference`` object is not a :class:`.Message`,
-            :class:`.MessageReference` or :class:`.PartialMessage`.
-        ValueError
-            The ``files`` or ``embeds`` list is too large, or
-            you tried to send v2 components together with ``content``,
-            ``embeds``, ``stickers``, ``poll``, or ``shared_client_theme``.
 
         Returns
         -------
@@ -778,7 +755,6 @@ class Messageable:
             files=files if files is not None else MISSING,
             embeds=embeds if embeds is not None else MISSING,
             components=components if components is not None else MISSING,
-            poll=poll if poll is not None else MISSING,
             reference=reference,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=self._state.allowed_mentions,
@@ -791,16 +767,6 @@ class Messageable:
             )
 
         return state.create_message(channel=channel, data=data)
-
-    async def trigger_typing(self) -> None:
-        """|coro|
-
-        Triggers a *typing* indicator to the destination.
-
-        *Typing* indicator will go away after 10 seconds, or after a message is sent.
-        """
-        channel = await self._get_channel()
-        await self._state.http.send_typing(channel.id)
 
     async def fetch_message(self, id: int, /) -> Message:
         """|coro|

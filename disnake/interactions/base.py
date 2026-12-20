@@ -66,7 +66,6 @@ if TYPE_CHECKING:
     from ..abc import AnyChannel, MessageableChannel
     from ..app_commands import Choices
     from ..mentions import AllowedMentions
-    from ..poll import Poll
     from ..state import ConnectionState
     from ..types.components import (
         Modal as ModalPayload,
@@ -436,7 +435,6 @@ class Interaction:
         files: File | list[File] = MISSING,
         attachments: list[Attachment] | None = MISSING,
         components: MessageComponents | None = MISSING,
-        poll: Poll = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
         allowed_mentions: AllowedMentions | None = None,
@@ -566,7 +564,6 @@ class Interaction:
             attachments=attachments,
             embeds=embeds,
             components=components,
-            poll=poll,
             suppress_embeds=suppress_embeds,
             flags=flags,
             allowed_mentions=allowed_mentions,
@@ -642,7 +639,6 @@ class Interaction:
         ephemeral: bool = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        poll: Poll = MISSING,
     ) -> InteractionMessage | WebhookMessage:
         r"""|coro|
 
@@ -700,20 +696,10 @@ class Interaction:
 
             .. versionadded:: 2.9
 
-        poll: :class:`Poll`
-            The poll to send with the message.
-
-            .. versionadded:: 2.10
-
         Raises
         ------
         HTTPException
             Sending the message failed.
-        TypeError
-            You specified both ``embed`` and ``embeds``.
-        ValueError
-            The length of ``embeds`` was invalid, or
-            you tried to send v2 components together with ``content``, ``embeds``, or ``poll``.
 
         Returns
         -------
@@ -733,7 +719,6 @@ class Interaction:
                 ephemeral=ephemeral,
                 suppress_embeds=suppress_embeds,
                 flags=flags,
-                poll=poll,
                 allowed_mentions=allowed_mentions,
             )
             return callback_response.resource
@@ -747,8 +732,7 @@ class Interaction:
                 ephemeral=ephemeral,
                 suppress_embeds=suppress_embeds,
                 flags=flags,
-                poll=poll,
-                allowed_mentions=allowed_mentions,
+                    allowed_mentions=allowed_mentions,
                 # this is already implicitly true for interactions, but specified here for typing purposes
                 wait=True,
             )
@@ -959,7 +943,6 @@ class InteractionResponse:
         ephemeral: bool = MISSING,
         suppress_embeds: bool = MISSING,
         flags: MessageFlags = MISSING,
-        poll: Poll = MISSING,
     ) -> InteractionCallbackResponse[InteractionMessage]:
         r"""|coro|
 
@@ -1009,21 +992,10 @@ class InteractionResponse:
 
             .. versionadded:: 2.9
 
-        poll: :class:`Poll`
-            The poll to send with the message.
-
-            .. versionadded:: 2.10
-
-
         Raises
         ------
         HTTPException
             Sending the message failed.
-        TypeError
-            You specified both ``embed`` and ``embeds``.
-        ValueError
-            The length of ``embeds`` was invalid, or
-            you tried to send v2 components together with ``content``, ``embeds``, or ``poll``.
         InteractionResponded
             This interaction has already been responded to before.
 
@@ -1054,7 +1026,6 @@ class InteractionResponse:
             ephemeral=ephemeral,
             suppress_embeds=suppress_embeds,
             flags=flags,
-            poll=poll,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=base_allowed_mentions,
         ) as params:

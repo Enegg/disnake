@@ -50,10 +50,8 @@ from .gateway import DiscordWebSocket, GatewayParams, ReconnectWebSocket
 from .guild import Guild
 from .http import HTTPClient
 from .i18n import LocalizationProtocol, LocalizationStore
-from .iterators import GuildIterator
 from .mentions import AllowedMentions
 from .object import Object
-from .sku import SKU
 from .state import ConnectionState
 from .threads import Thread
 from .user import ClientUser, User
@@ -1791,72 +1789,6 @@ class Client:
 
     # Guild stuff
 
-    def fetch_guilds(
-        self,
-        *,
-        limit: int | None = 100,
-        before: SnowflakeTime | None = None,
-        after: SnowflakeTime | None = None,
-        with_counts: bool = True,
-    ) -> GuildIterator:
-        """Retrieves an :class:`.AsyncIterator` that enables receiving your guilds.
-
-        .. note::
-
-            Using this, you will only receive :attr:`.Guild.id`, :attr:`.Guild.name`,
-            :attr:`.Guild.features`, :attr:`.Guild.icon`, and :attr:`.Guild.banner` per :class:`.Guild`.
-
-        .. note::
-
-            This method is an API call. For general usage, consider :attr:`guilds` instead.
-
-        Examples
-        --------
-        Usage ::
-
-            async for guild in client.fetch_guilds(limit=150):
-                print(guild.name)
-
-        Flattening into a list ::
-
-            guilds = await client.fetch_guilds(limit=150).flatten()
-            # guilds is now a list of Guild...
-
-        All parameters are optional.
-
-        Parameters
-        ----------
-        limit: :class:`int` | :data:`None`
-            The number of guilds to retrieve.
-            If :data:`None`, it retrieves every guild you have access to. Note, however,
-            that this would make it a slow operation.
-            Defaults to ``100``.
-        before: :class:`.abc.Snowflake` | :class:`datetime.datetime`
-            Retrieves guilds before this date or object.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        after: :class:`.abc.Snowflake` | :class:`datetime.datetime`
-            Retrieve guilds after this date or object.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-        with_counts: :class:`bool`
-            Whether to include approximate member and presence counts for the guilds.
-            Defaults to ``True``.
-
-            .. versionadded:: 2.10
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the guilds failed.
-
-        Yields
-        ------
-        :class:`.Guild`
-            The guild with the guild data parsed.
-        """
-        return GuildIterator(self, limit=limit, before=before, after=after, with_counts=with_counts)
-
     async def fetch_guild(self, guild_id: int, /, *, with_counts: bool = True) -> Guild:
         """|coro|
 
@@ -2541,26 +2473,3 @@ class Client:
             The permissions configured for the specified application command.
         """
         return await self._connection.fetch_command_permissions(guild_id, command_id)
-
-    async def skus(self) -> list[SKU]:
-        r"""|coro|
-
-        Retrieves the :class:`.SKU`\s for the application.
-
-        To manage application subscription entitlements, you should use the SKU
-        with :attr:`.SKUType.subscription` (not the :attr:`~.SKUType.subscription_group` one).
-
-        .. versionadded:: 2.10
-
-        Raises
-        ------
-        HTTPException
-            Retrieving the SKUs failed.
-
-        Returns
-        -------
-        :class:`list`\[:class:`.SKU`]
-            The list of SKUs.
-        """
-        data = await self.http.get_skus(self.application_id)
-        return [SKU(data=d, state=self._connection) for d in data]

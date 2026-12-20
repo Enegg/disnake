@@ -56,11 +56,10 @@ if TYPE_CHECKING:
 
     from .abc import Snowflake
     from .asset import AssetBytes
-    from .channel import ForumChannel, MediaChannel, StageChannel, TextChannel, VoiceChannel
+    from .channel import ForumChannel, MediaChannel, TextChannel
     from .guild import Guild
     from .http import HTTPClient, Response
     from .message import Attachment, MessageReference, PartialMessage, SharedClientTheme
-    from .poll import Poll
     from .state import ConnectionState
     from .types.embed import Embed as EmbedPayload
     from .types.interactions import (
@@ -520,7 +519,6 @@ def handle_message_parameters_dict(
     attachments: list[Attachment] | None = MISSING,
     embeds: Embed | list[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
-    poll: Poll = MISSING,
     shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
@@ -580,10 +578,8 @@ def handle_message_parameters_dict(
         flags = MessageFlags._from_value(previous_flags if flags is MISSING else flags.value)
         flags.is_components_v2 = True
     # components v2 cannot be used with other content fields
-    # (n.b. this doesn't take into account editing messages that *already* have content/embeds,
-    # since we can't know that for certain with partial messages anyway)
-    if flags and flags.is_components_v2 and (content or embeds or poll or shared_client_theme):
-        msg = "Cannot use v2 components with content, embeds, poll, or shared_client_theme"
+    if flags and flags.is_components_v2 and (content or embeds):
+        msg = "Cannot use v2 components with content, or embeds"
         raise ValueError(msg)
 
     # flags
@@ -619,9 +615,6 @@ def handle_message_parameters_dict(
 
     if attachments is not MISSING:
         payload["attachments"] = [] if attachments is None else [a.to_dict() for a in attachments]
-
-    if poll is not MISSING:
-        payload["poll"] = poll._to_dict()
 
     if shared_client_theme is not MISSING:
         payload["shared_client_theme"] = shared_client_theme.to_dict()
@@ -662,7 +655,6 @@ def handle_message_parameters(
     attachments: list[Attachment] | None = MISSING,
     embeds: Embed | list[Embed] = MISSING,
     components: MessageComponents | None = MISSING,
-    poll: Poll = MISSING,
     shared_client_theme: SharedClientTheme = MISSING,
     reference: Message | MessageReference | PartialMessage | None = MISSING,
     allowed_mentions: AllowedMentions | None = MISSING,
@@ -688,7 +680,6 @@ def handle_message_parameters(
         attachments=attachments,
         embeds=embeds,
         components=components,
-        poll=poll,
         shared_client_theme=shared_client_theme,
         reference=reference,
         allowed_mentions=allowed_mentions,
@@ -1072,8 +1063,8 @@ class BaseWebhook(Hashable):
     @property
     def channel(
         self,
-    ) -> TextChannel | VoiceChannel | StageChannel | ForumChannel | MediaChannel | None:
-        """:class:`TextChannel` | :class:`VoiceChannel` | :class:`StageChannel` | :class:`ForumChannel` | :class:`MediaChannel` | :data:`None`: The channel this webhook belongs to.
+    ) -> TextChannel | ForumChannel | MediaChannel | None:
+        """:class:`TextChannel` | :class:`ForumChannel` | :class:`MediaChannel` | :data:`None`: The channel this webhook belongs to.
 
         If this is a partial webhook, then this will always return :data:`None`.
 
@@ -1565,7 +1556,6 @@ class Webhook(BaseWebhook):
         embeds: Embed | list[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
-        poll: Poll = ...,
         thread: Snowflake = ...,
         thread_name: str = ...,
         applied_tags: Sequence[Snowflake] = ...,
@@ -1587,7 +1577,6 @@ class Webhook(BaseWebhook):
         embeds: Embed | list[Embed] = ...,
         allowed_mentions: AllowedMentions = ...,
         components: MessageComponents = ...,
-        poll: Poll = ...,
         thread: Snowflake = ...,
         thread_name: str = ...,
         applied_tags: Sequence[Snowflake] = ...,
@@ -1612,7 +1601,6 @@ class Webhook(BaseWebhook):
         thread_name: str = MISSING,
         applied_tags: Sequence[Snowflake] = MISSING,
         wait: bool = False,
-        poll: Poll = MISSING,
     ) -> WebhookMessage | None:
         r"""|coro|
 
@@ -1726,11 +1714,6 @@ class Webhook(BaseWebhook):
 
             .. versionadded:: 2.9
 
-        poll: :class:`Poll`
-            The poll to send with the message.
-
-            .. versionadded:: 2.10
-
         Raises
         ------
         HTTPException
@@ -1739,17 +1722,8 @@ class Webhook(BaseWebhook):
             This webhook was not found.
         Forbidden
             The authorization token for the webhook is incorrect.
-        TypeError
-            Raised by any of the following:
-            You specified both ``embed`` and ``embeds`` or ``file`` and ``files``.
-            ``ephemeral`` was passed with the improper webhook type.
-            There was no state attached with this webhook when giving it a view.
-            Both ``thread`` and ``thread_name``/``applied_tags`` were provided.
         WebhookTokenMissing
             There was no token associated with this webhook.
-        ValueError
-            The length of ``embeds`` was invalid, or
-            you tried to send v2 components together with ``content``, ``embeds``, or ``poll``.
 
         Returns
         -------
@@ -1793,7 +1767,6 @@ class Webhook(BaseWebhook):
             components=components,
             thread_name=thread_name,
             applied_tags=applied_tags,
-            poll=poll,
             allowed_mentions=allowed_mentions,
             previous_allowed_mentions=previous_mentions,
         ) as params:

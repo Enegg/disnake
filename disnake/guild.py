@@ -21,9 +21,7 @@ from .channel import (
     CategoryChannel,
     ForumChannel,
     MediaChannel,
-    StageChannel,
     TextChannel,
-    VoiceChannel,
     _guild_channel_factory,
     _threaded_guild_channel_factory,
 )
@@ -39,7 +37,6 @@ from .enums import (
 )
 from .errors import ClientException, HTTPException, InvalidData
 from .flags import SystemChannelFlags
-from .iterators import MemberIterator
 from .member import Member
 from .mixins import Hashable
 from .role import Role
@@ -48,10 +45,8 @@ from .utils import MISSING
 
 __all__ = ("Guild",)
 
-VocalGuildChannel: TypeAlias = VoiceChannel | StageChannel
-
 if TYPE_CHECKING:
-    from .abc import Snowflake, SnowflakeTime
+    from .abc import Snowflake
     from .app_commands import APIApplicationCommand
     from .state import ConnectionState
     from .types.channel import GuildChannel as GuildChannelPayload
@@ -59,10 +54,8 @@ if TYPE_CHECKING:
     from .types.threads import Thread as ThreadPayload
     from .webhook import Webhook
 
-    GuildMessageable: TypeAlias = TextChannel | Thread | VoiceChannel | StageChannel
-    GuildChannel: TypeAlias = (
-        VoiceChannel | StageChannel | TextChannel | CategoryChannel | ForumChannel | MediaChannel
-    )
+    GuildMessageable: TypeAlias = TextChannel | Thread
+    GuildChannel: TypeAlias = TextChannel | CategoryChannel | ForumChannel | MediaChannel
     ByCategoryItem: TypeAlias = tuple[CategoryChannel | None, list[GuildChannel]]
 
 
@@ -516,9 +509,6 @@ class Guild(Hashable):
         self._large: bool | None = None if member_count is None else self._member_count >= 250
 
         self.owner_id: int | None = utils._get_as_snowflake(guild, "owner_id")
-        self.afk_channel: VocalGuildChannel | None = self.get_channel(
-            utils._get_as_snowflake(guild, "afk_channel_id")  # pyright: ignore[reportAttributeAccessIssue, reportArgumentType]
-        )
 
     # TODO: refactor/remove?
     def _sync(self, data: GuildPayload) -> None:
@@ -993,69 +983,6 @@ class Guild(Hashable):
             )
 
         return [convert(d) for d in data]
-
-    # TODO: Remove Optional typing here when async iterators are refactored
-    def fetch_members(
-        self, *, limit: int | None = 1000, after: SnowflakeTime | None = None
-    ) -> MemberIterator:
-        """Retrieves an :class:`.AsyncIterator` that enables receiving the guild's members.
-
-        In order to use this, the :attr:`~Intents.members` intent must be
-        enabled in the developer portal.
-
-        .. note::
-
-            This method is an API call. For general usage, consider :attr:`members` instead.
-
-        .. versionadded:: 1.3
-
-        .. versionchanged:: 2.9
-            No longer requires the intent to be enabled on the websocket connection.
-
-        All parameters are optional.
-
-        Parameters
-        ----------
-        limit: :class:`int` | :data:`None`
-            The number of members to retrieve. Defaults to 1000.
-            Pass :data:`None` to fetch all members. Note that this is potentially slow.
-        after: :class:`.abc.Snowflake` | :class:`datetime.datetime` | :data:`None`
-            Retrieve members after this date or object.
-            If a datetime is provided, it is recommended to use a UTC aware datetime.
-            If the datetime is naive, it is assumed to be local time.
-
-        Raises
-        ------
-        ClientException
-            The members intent is not enabled in the developer portal.
-        HTTPException
-            Retrieving the members failed.
-
-        Yields
-        ------
-        :class:`.Member`
-            The member with the member data parsed.
-
-        Examples
-        --------
-        Usage ::
-
-            async for member in guild.fetch_members(limit=150):
-                print(member.name)
-
-        Flattening into a list ::
-
-            members = await guild.fetch_members(limit=150).flatten()
-            # members is now a list of Member...
-        """
-        # `hasattr` check to avoid issues with uninitialized state
-        if hasattr(self._state, "application_flags"):
-            flags = self._state.application_flags
-            if not (flags.gateway_guild_members_limited or flags.gateway_guild_members):
-                msg = "The `members` intent must be enabled in the Developer Portal to be able to use this method."
-                raise ClientException(msg)
-
-        return MemberIterator(self, limit=limit, after=after)
 
     async def fetch_member(self, member_id: int, /) -> Member:
         """|coro|

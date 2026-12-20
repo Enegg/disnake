@@ -53,12 +53,10 @@ from .message import *
 from .object import *
 from .partial_emoji import *
 from .permissions import *
-from .poll import *
 from .raw_models import *
 from .reaction import *
 from .role import *
 from .shard import *
-from .sku import *
 from .team import *
 from .threads import *
 from .user import *

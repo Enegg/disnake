@@ -9,13 +9,7 @@ import disnake.abc
 
 from . import utils
 from .asset import Asset
-from .enums import (
-    ChannelType,
-    ThreadLayout,
-    ThreadSortOrder,
-    VideoQualityMode,
-    try_enum,
-)
+from .enums import ChannelType, ThreadLayout, ThreadSortOrder, try_enum
 from .flags import ChannelFlags
 from .mixins import Hashable
 from .object import Object
@@ -26,11 +20,8 @@ from .utils import MISSING
 
 __all__ = (
     "TextChannel",
-    "VoiceChannel",
-    "StageChannel",
     "DMChannel",
     "CategoryChannel",
-    "NewsChannel",
     "ThreadWithMessage",
     "ForumChannel",
     "MediaChannel",
@@ -54,9 +45,7 @@ if TYPE_CHECKING:
         ForumChannel as ForumChannelPayload,
         GroupDMChannel as GroupChannelPayload,
         MediaChannel as MediaChannelPayload,
-        StageChannel as StageChannelPayload,
         TextChannel as TextChannelPayload,
-        VoiceChannel as VoiceChannelPayload,
     )
     from .types.threads import ThreadArchiveDurationLiteral
     from .user import BaseUser, ClientUser, User
@@ -324,382 +313,6 @@ class TextChannel(disnake.abc.Messageable, disnake.abc.GuildChannel, Hashable):
         return self.guild.get_thread(thread_id)
 
 
-class VocalGuildChannel(disnake.abc.GuildChannel, Hashable):
-    __slots__ = (
-        "name",
-        "id",
-        "guild",
-        "bitrate",
-        "user_limit",
-        "_state",
-        "position",
-        "_overwrites",
-        "category_id",
-        "rtc_region",
-        "video_quality_mode",
-        "_flags",
-    )
-
-    def __init__(
-        self,
-        *,
-        state: ConnectionState,
-        guild: Guild,
-        data: VoiceChannelPayload | StageChannelPayload,
-    ) -> None:
-        self.id: int = int(data["id"])
-        self._update(guild, data)
-
-    def _update(self, guild: Guild, data: VoiceChannelPayload | StageChannelPayload) -> None:
-        self.guild = guild
-        # apparently this can be nullable in the case of a bad api deploy
-        self.name: str = data.get("name") or ""
-        rtc = data.get("rtc_region")
-        self.rtc_region: str | None = rtc
-        self.video_quality_mode: VideoQualityMode = try_enum(
-            VideoQualityMode, data.get("video_quality_mode", 1)
-        )
-        self._flags = data.get("flags", 0)
-        self.category_id: int | None = utils._get_as_snowflake(data, "parent_id")
-        self.position: int = data["position"]
-        # these don't exist in partial channel objects of slash command options
-        self.bitrate: int = data.get("bitrate", 0)
-        self.user_limit: int = data.get("user_limit", 0)
-        self._fill_overwrites(data)
-
-    @property
-    def _sorting_bucket(self) -> int:
-        return ChannelType.voice.value
-
-    @utils.copy_doc(disnake.abc.GuildChannel.permissions_for)
-    def permissions_for(
-        self,
-        obj: Member | Role,
-        /,
-        *,
-        ignore_timeout: bool = MISSING,
-    ) -> Permissions:
-        base = super().permissions_for(obj, ignore_timeout=ignore_timeout)
-        self._apply_implict_permissions(base)
-
-        # voice channels cannot be edited by people who can't connect to them
-        # It also implicitly denies all other voice perms
-        if not base.connect:
-            denied = Permissions.voice()
-            # voice channels also deny all text related permissions
-            denied.value |= Permissions.text().value
-            # stage channels remove the stage permissions
-            denied.value |= Permissions.stage().value
-
-            denied.update(
-                manage_channels=True,
-                manage_roles=True,
-                create_events=True,
-                manage_events=True,
-                manage_webhooks=True,
-            )
-            base.value &= ~denied.value
-        return base
-
-
-class VoiceChannel(disnake.abc.Messageable, VocalGuildChannel):
-    """Represents a Discord guild voice channel.
-
-    .. collapse:: operations
-
-        .. describe:: x == y
-
-            Checks if two channels are equal.
-
-        .. describe:: x != y
-
-            Checks if two channels are not equal.
-
-        .. describe:: hash(x)
-
-            Returns the channel's hash.
-
-        .. describe:: str(x)
-
-            Returns the channel's name.
-
-    Attributes
-    ----------
-    name: :class:`str`
-        The channel's name.
-    guild: :class:`Guild`
-        The guild the channel belongs to.
-    id: :class:`int`
-        The channel's ID.
-    category_id: :class:`int` | :data:`None`
-        The category channel ID this channel belongs to, if applicable.
-    position: :class:`int`
-        The position in the channel list. This is a number that starts at 0. e.g. the
-        top channel is position 0.
-    bitrate: :class:`int`
-        The channel's preferred audio bitrate in bits per second.
-    user_limit: :class:`int`
-        The channel's limit for number of members that can be in a voice channel.
-    rtc_region: :class:`str` | :data:`None`
-        The region for the voice channel's voice communication.
-        A value of :data:`None` indicates automatic voice region detection.
-
-        .. versionadded:: 1.7
-
-        .. versionchanged:: 2.5
-            No longer a ``VoiceRegion`` instance.
-
-    video_quality_mode: :class:`VideoQualityMode`
-        The camera video quality for the voice channel's participants.
-    nsfw: :class:`bool`
-        Whether the channel is marked as "not safe for work".
-
-        .. note::
-
-            To check if the channel or the guild of that channel are marked as NSFW, consider :meth:`is_nsfw` instead.
-
-        .. versionadded:: 2.3
-
-    slowmode_delay: :class:`int`
-        The number of seconds a member must wait between sending messages
-        in this channel.
-
-        A value of `0` denotes that it is disabled.
-        Bots, and users with :attr:`~Permissions.bypass_slowmode` permissions, bypass slowmode.
-
-        .. versionadded:: 2.3
-
-    last_message_id: :class:`int` | :data:`None`
-        The last message ID of the message sent to this channel. It may
-        *not* point to an existing or valid message.
-
-        .. versionadded:: 2.3
-
-    status: :class:`str` | :data:`None`
-        The channel's status, if any.
-
-        This can be edited using :meth:`set_status`.
-
-        .. versionadded:: |vnext|
-    """
-
-    __slots__ = (
-        "nsfw",
-        "slowmode_delay",
-        "last_message_id",
-        "status",
-    )
-
-    def __repr__(self) -> str:
-        attrs = (
-            ("id", self.id),
-            ("name", self.name),
-            ("rtc_region", self.rtc_region),
-            ("position", self.position),
-            ("bitrate", self.bitrate),
-            ("video_quality_mode", self.video_quality_mode),
-            ("user_limit", self.user_limit),
-            ("category_id", self.category_id),
-            ("nsfw", self.nsfw),
-            ("flags", self.flags),
-        )
-        joined = " ".join(f"{k!s}={v!r}" for k, v in attrs)
-        return f"<{self.__class__.__name__} {joined}>"
-
-    def _update(self, guild: Guild, data: VoiceChannelPayload) -> None:
-        super()._update(guild, data)
-        self.nsfw: bool = data.get("nsfw", False)
-        self.slowmode_delay: int = data.get("rate_limit_per_user", 0)
-        self.last_message_id: int | None = utils._get_as_snowflake(data, "last_message_id")
-        self.status: str | None = data.get("status")
-
-    async def _get_channel(self) -> Self:
-        return self
-
-    @property
-    def type(self) -> Literal[ChannelType.voice]:
-        """:class:`ChannelType`: The channel's Discord type.
-
-        This always returns :attr:`ChannelType.voice`.
-        """
-        return ChannelType.voice
-
-    def is_nsfw(self) -> bool:
-        """Whether the channel is marked as NSFW.
-
-        .. versionadded:: 2.3
-
-        :return type: :class:`bool`
-        """
-        return self.nsfw
-
-    @property
-    def last_message(self) -> Message | None:
-        """Gets the last message in this channel from the cache.
-
-        The message might not be valid or point to an existing message.
-
-        .. admonition:: Reliable Fetching
-            :class: helpful
-
-            For a slightly more reliable method of fetching the
-            last message, consider using either :meth:`history`
-            or :meth:`fetch_message` with the :attr:`last_message_id`
-            attribute.
-
-        .. versionadded:: 2.3
-
-        Returns
-        -------
-        :class:`Message` | :data:`None`
-            The last message in this channel or :data:`None` if not found.
-        """
-        return self._state._get_message(self.last_message_id) if self.last_message_id else None
-
-    def get_partial_message(self, message_id: int, /) -> PartialMessage:
-        """Creates a :class:`PartialMessage` from the given message ID.
-
-        This is useful if you want to work with a message and only have its ID without
-        doing an unnecessary API call.
-
-        .. versionadded:: 2.3
-
-        Parameters
-        ----------
-        message_id: :class:`int`
-            The message ID to create a partial message for.
-
-        Returns
-        -------
-        :class:`PartialMessage`
-            The partial message object.
-        """
-        from .message import PartialMessage
-
-        return PartialMessage(channel=self, id=message_id)
-
-
-class StageChannel(disnake.abc.Messageable, VocalGuildChannel):
-    """Represents a Discord guild stage channel.
-
-    .. versionadded:: 1.7
-
-    .. collapse:: operations
-
-        .. describe:: x == y
-
-            Checks if two channels are equal.
-
-        .. describe:: x != y
-
-            Checks if two channels are not equal.
-
-        .. describe:: hash(x)
-
-            Returns the channel's hash.
-
-        .. describe:: str(x)
-
-            Returns the channel's name.
-
-    Attributes
-    ----------
-    name: :class:`str`
-        The channel's name.
-    guild: :class:`Guild`
-        The guild the channel belongs to.
-    id: :class:`int`
-        The channel's ID.
-    topic: :class:`str` | :data:`None`
-        The channel's topic. :data:`None` if it isn't set.
-    category_id: :class:`int` | :data:`None`
-        The category channel ID this channel belongs to, if applicable.
-    position: :class:`int`
-        The position in the channel list. This is a number that starts at 0. e.g. the
-        top channel is position 0.
-    bitrate: :class:`int`
-        The channel's preferred audio bitrate in bits per second.
-    user_limit: :class:`int`
-        The channel's limit for number of members that can be in a stage channel.
-    rtc_region: :class:`str` | :data:`None`
-        The region for the stage channel's voice communication.
-        A value of :data:`None` indicates automatic voice region detection.
-
-        .. versionchanged:: 2.5
-            No longer a ``VoiceRegion`` instance.
-
-    video_quality_mode: :class:`VideoQualityMode`
-        The camera video quality for the stage channel's participants.
-
-        .. versionadded:: 2.0
-    nsfw: :class:`bool`
-        Whether the channel is marked as "not safe for work".
-
-        .. note::
-
-            To check if the channel or the guild of that channel are marked as NSFW, consider :meth:`is_nsfw` instead.
-
-        .. versionadded:: 2.9
-
-    slowmode_delay: :class:`int`
-        The number of seconds a member must wait between sending messages
-        in this channel.
-
-        A value of `0` denotes that it is disabled.
-        Bots, and users with :attr:`~Permissions.bypass_slowmode` permissions, bypass slowmode.
-
-        .. versionadded:: 2.9
-
-    last_message_id: :class:`int` | :data:`None`
-        The last message ID of the message sent to this channel. It may
-        *not* point to an existing or valid message.
-
-        .. versionadded:: 2.9
-    """
-
-    __slots__ = (
-        "topic",
-        "nsfw",
-        "slowmode_delay",
-        "last_message_id",
-    )
-
-    def __repr__(self) -> str:
-        attrs = (
-            ("id", self.id),
-            ("name", self.name),
-            ("topic", self.topic),
-            ("rtc_region", self.rtc_region),
-            ("position", self.position),
-            ("bitrate", self.bitrate),
-            ("video_quality_mode", self.video_quality_mode),
-            ("user_limit", self.user_limit),
-            ("category_id", self.category_id),
-            ("nsfw", self.nsfw),
-            ("flags", self.flags),
-        )
-        joined = " ".join(f"{k!s}={v!r}" for k, v in attrs)
-        return f"<{self.__class__.__name__} {joined}>"
-
-    def _update(self, guild: Guild, data: StageChannelPayload) -> None:
-        super()._update(guild, data)
-        self.topic: str | None = data.get("topic")
-        self.nsfw: bool = data.get("nsfw", False)
-        self.slowmode_delay: int = data.get("rate_limit_per_user", 0)
-        self.last_message_id: int | None = utils._get_as_snowflake(data, "last_message_id")
-
-    async def _get_channel(self) -> Self:
-        return self
-
-    @property
-    def type(self) -> Literal[ChannelType.stage_voice]:
-        """:class:`ChannelType`: The channel's Discord type.
-
-        This always returns :attr:`ChannelType.stage_voice`.
-        """
-        return ChannelType.stage_voice
-
-
 class CategoryChannel(disnake.abc.GuildChannel, Hashable):
     """Represents a Discord channel category.
 
@@ -816,15 +429,6 @@ class CategoryChannel(disnake.abc.GuildChannel, Hashable):
         ret = [c for c in self.guild.channels if c.category_id == self.id]
         ret.sort(key=comparator)
         return ret
-
-
-class NewsChannel(TextChannel):
-    """Represents a Discord news channel
-
-    An exact 1:1 copy of :class:`TextChannel` meant for command annotations
-    """
-
-    type: ChannelType = ChannelType.news
 
 
 class ThreadWithMessage(NamedTuple):
@@ -1686,14 +1290,10 @@ def _guild_channel_factory(
     value = try_enum(ChannelType, channel_type)
     if value is ChannelType.text:
         return TextChannel, value
-    elif value is ChannelType.voice:
-        return VoiceChannel, value
     elif value is ChannelType.category:
         return CategoryChannel, value
     elif value is ChannelType.news:
         return TextChannel, value
-    elif value is ChannelType.stage_voice:
-        return StageChannel, value
     elif value is ChannelType.forum:
         return ForumChannel, value
     elif value is ChannelType.media:
@@ -1736,16 +1336,12 @@ def _channel_type_factory(cls: type[disnake.abc.GuildChannel | Thread]) -> list[
     return {
         # FIXME: this includes private channels; improve this once there's a common base type for all channels
         disnake.abc.GuildChannel: list(ChannelType.__members__.values()),
-        VocalGuildChannel: [ChannelType.voice, ChannelType.stage_voice],
         disnake.abc.PrivateChannel: [ChannelType.private, ChannelType.group],
         TextChannel: [ChannelType.text, ChannelType.news],
         DMChannel: [ChannelType.private],
-        VoiceChannel: [ChannelType.voice],
         GroupChannel: [ChannelType.group],
         CategoryChannel: [ChannelType.category],
-        NewsChannel: [ChannelType.news],
         Thread: [ChannelType.news_thread, ChannelType.public_thread, ChannelType.private_thread],
-        StageChannel: [ChannelType.stage_voice],
         ForumChannel: [ChannelType.forum],
         MediaChannel: [ChannelType.media],
     }.get(cls, [])

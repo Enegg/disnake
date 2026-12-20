@@ -51,11 +51,6 @@ speed = [
     "aiohttp[speedups]",
     'backports.zstd; python_version < "3.14"',
 ]
-voice = [
-    "PyNaCl>=1.5.0,<1.7",
-    "dave.py~=1.0",
-    'audioop-lts>=0.2.1; python_version >= "3.13"',
-]
 
 [dependency-groups]
 dev = [

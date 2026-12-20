@@ -43,7 +43,6 @@ from disnake.interactions import ApplicationCommandInteraction
 from disnake.utils import get_signature_parameters, get_signature_return, maybe_coroutine
 
 from . import errors
-from .converter import CONVERTER_MAPPING
 
 T = TypeVar("T")
 P = ParamSpec("P")
@@ -812,12 +811,6 @@ class ParamInfo:
         elif issubclass_(get_origin(annotation), Sequence):
             msg = f"List arguments have not been implemented yet and therefore {annotation!r} is invalid"
             raise TypeError(msg)
-
-        elif annotation in CONVERTER_MAPPING:
-            if converter_mode:
-                msg = f"{annotation!r} implies the usage of a converter but those cannot be nested"
-                raise TypeError(msg)
-            self.converter = CONVERTER_MAPPING[annotation]().convert
         elif converter_mode:
             msg = f"{annotation!r} is not a valid converter annotation"
             raise TypeError(msg)

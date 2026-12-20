@@ -8,7 +8,7 @@ import itertools
 import sys
 from collections.abc import Callable
 from operator import attrgetter
-from typing import TYPE_CHECKING, Any, TypeAlias, cast, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 import disnake.abc
 
@@ -27,7 +27,7 @@ __all__ = ("Member",)
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-    from .channel import DMChannel, StageChannel, VoiceChannel
+    from .channel import DMChannel
     from .flags import PublicUserFlags
     from .guild import Guild
     from .message import Message
@@ -44,8 +44,6 @@ if TYPE_CHECKING:
     )
     from .types.user import AvatarDecorationData as AvatarDecorationDataPayload, User as UserPayload
     from .user import Collectibles, PrimaryGuild
-
-    VocalGuildChannel: TypeAlias = VoiceChannel | StageChannel
 
 
 def flatten_user(cls: type[Member]) -> type[Member]:

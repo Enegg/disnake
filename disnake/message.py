@@ -31,7 +31,6 @@ from .guild import Guild
 from .member import Member
 from .mixins import Hashable
 from .partial_emoji import PartialEmoji
-from .poll import Poll
 from .reaction import Reaction
 from .threads import Thread
 from .user import User
@@ -1208,20 +1207,6 @@ class Message(Hashable):
         self.components: list[MessageRootComponent] = [
             _message_component_factory(d) for d in data.get("components", [])
         ]
-
-        self.poll: Poll | None = (
-            Poll.from_dict(message=self, data=poll_data)
-            if (poll_data := data.get("poll"))
-            else None
-        )
-        self.call: MessageCall | None = (
-            MessageCall(data=call_data) if (call_data := data.get("call")) else None
-        )
-        self.shared_client_theme: SharedClientTheme | None = (
-            SharedClientTheme._from_data(theme_data)
-            if (theme_data := data.get("shared_client_theme"))
-            else None
-        )
 
         try:
             # if the channel doesn't have a guild attribute, we handle that
