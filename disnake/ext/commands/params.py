@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import enum
 import inspect
@@ -40,7 +39,7 @@ from disnake.channel import _channel_type_factory
 from disnake.enums import ChannelType, OptionType, try_enum_to_int
 from disnake.i18n import Localized
 from disnake.interactions import CommandInteraction
-from disnake.utils import get_signature_parameters, get_signature_return, maybe_coroutine
+from disnake.utils import get_signature_parameters, maybe_coroutine
 
 from . import errors
 
@@ -50,16 +49,13 @@ P = ParamSpec("P")
 if TYPE_CHECKING:
     from disnake.app_commands import Choices
     from disnake.i18n import LocalizationValue, LocalizedOptional
-    from disnake.types.interactions import ApplicationCommandOptionChoiceValue
 
-    from ._types import FuncT
     from .slash_core import InvokableSlashCommand, SubCommand
 
     AnySlashCommand: TypeAlias = InvokableSlashCommand | SubCommand
 
     P = ParamSpec("P")
 
-    InjectionCallback: TypeAlias = Callable[P, T]
     AnyAutocompleter: TypeAlias = (
         Sequence[Any] | Callable[Concatenate[CommandInteraction, str, P], Any]
     )
@@ -73,13 +69,6 @@ __all__ = (
     "LargeInt",
     "ParamInfo",
     "Param",
-    "param",
-    "inject",
-    "injection",
-    "Injection",
-    "option_enum",
-    "register_injection",
-    "converter_method",
 )
 
 
@@ -178,86 +167,6 @@ def _unbound_range_to_str_len(
         return _int_to_str_len(max_value), None
 
     return 1, None
-
-
-class Injection(Generic[P, T]):
-    r"""Represents a slash command injection.
-
-    .. versionadded:: 2.3
-
-    .. versionchanged:: 2.6
-        Added keyword-only argument ``autocompleters``.
-
-    Attributes
-    ----------
-    function: Callable
-        The underlying injection function.
-    autocompleters: :class:`dict`\[:class:`str`, Callable]
-        A mapping of injection's option names to their respective autocompleters.
-
-        .. versionadded:: 2.6
-    """
-
-    _registered: ClassVar[dict[Any, Injection]] = {}
-
-    def __init__(
-        self,
-        function: InjectionCallback[P, T],
-        *,
-        autocompleters: dict[str, Callable] | None = None,
-    ) -> None:
-        self.function: InjectionCallback[P, T] = function
-        self.autocompleters: dict[str, Callable] = autocompleters or {}
-
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> T:
-        """Calls the underlying function that the injection holds.
-
-        .. versionadded:: 2.6
-        """
-        return self.function(*args, **kwargs)
-
-    @classmethod
-    def register(
-        cls,
-        function: InjectionCallback[P, T],
-        annotation: Any,
-        *,
-        autocompleters: dict[str, Callable] | None = None,
-    ) -> Injection[P, T]:
-        self = cls(function, autocompleters=autocompleters)
-        cls._registered[annotation] = self
-        return self
-
-    def autocomplete(self, option_name: str) -> Callable[[FuncT], FuncT]:
-        """A decorator that registers an autocomplete function for the specified option.
-
-        .. versionadded:: 2.6
-
-        Parameters
-        ----------
-        option_name: :class:`str`
-            The name of the option.
-
-        Raises
-        ------
-        ValueError
-            This injection already has an autocompleter set for the given option
-        TypeError
-            ``option_name`` is not :class:`str`
-        """
-        if not isinstance(option_name, str):
-            msg = "option_name must be a type of str"
-            raise TypeError(msg)
-
-        if option_name in self.autocompleters:
-            msg = f"This injection already has an autocompleter set for option '{option_name}'"
-            raise ValueError(msg)
-
-        def decorator(func: FuncT) -> FuncT:
-            self.autocompleters[option_name] = func
-            return func
-
-        return decorator
 
 
 NumT = TypeVar("NumT", int, int | float)
@@ -523,7 +432,6 @@ class ParamInfo:
         float:                                             OptionType.number.value,
         disnake.Attachment:                                OptionType.attachment.value,
     }  # fmt: skip
-    _registered_converters: ClassVar[dict[type, Callable[..., Any]]] = {}
 
     def __init__(
         self,
@@ -646,11 +554,6 @@ class ParamInfo:
 
         return self
 
-    @classmethod
-    def register_converter(cls, annotation: Any, converter: FuncT) -> FuncT:
-        cls._registered_converters[annotation] = converter
-        return converter
-
     def __repr__(self) -> str:
         args = ", ".join(f"{k}={'...' if v is ... else repr(v)}" for k, v in vars(self).items())
         return f"{self.__class__.__name__}({args})"
@@ -746,19 +649,9 @@ class ParamInfo:
                 channel_types.update(_channel_type_factory(channel))
             self.channel_types = list(channel_types)
 
-    def parse_annotation(self, annotation: Any, converter_mode: bool = False) -> bool:
+    def parse_annotation(self, annotation: Any) -> bool:
         """Parse an annotation"""
         annotation = remove_optionals(annotation)
-
-        if not converter_mode:
-            self.converter = (
-                self.converter
-                or getattr(annotation, "__discord_converter__", None)
-                or self._registered_converters.get(annotation)
-            )
-            if self.converter:
-                self.parse_converter_annotation(self.converter, annotation)
-                return True
 
         # short circuit if user forgot to provide annotations
         if annotation is inspect.Parameter.empty or annotation is Any:
@@ -811,47 +704,11 @@ class ParamInfo:
         elif issubclass_(get_origin(annotation), Sequence):
             msg = f"List arguments have not been implemented yet and therefore {annotation!r} is invalid"
             raise TypeError(msg)
-        elif converter_mode:
-            msg = f"{annotation!r} is not a valid converter annotation"
-            raise TypeError(msg)
         else:
             msg = f"{annotation!r} is not a valid parameter annotation"
             raise TypeError(msg)
 
         return True
-
-    def parse_converter_annotation(
-        self, converter: Callable[..., Any], fallback_annotation: Any
-    ) -> None:
-        if isinstance(converter, (types.FunctionType, types.MethodType)):
-            converter_func = converter
-        else:
-            # if converter isn't a function/method, assume it's a callable object/type
-            # (we need `__call__` here to get the correct global namespace later, since
-            # classes do not have `__globals__`)
-            converter_func = converter.__call__
-        _, parameters = isolate_self(converter_func)
-
-        if len(parameters) != 1:
-            msg = "Converters must take precisely two arguments: the interaction and the argument"
-            raise TypeError(msg)
-
-        _, parameter = parameters.popitem()
-        annotation = parameter.annotation
-
-        if parameter.default is not inspect.Parameter.empty and self.required:
-            self.default = parameter.default
-            self.convert_default = True
-
-        success = self.parse_annotation(annotation, converter_mode=True)
-        if success:
-            return
-        success = self.parse_annotation(fallback_annotation, converter_mode=True)
-        if success:
-            return
-
-        msg = f"Both the converter annotation {annotation!r} and the option annotation {fallback_annotation!r} are invalid"
-        raise TypeError(msg)
 
     def parse_parameter(self, param: inspect.Parameter) -> None:
         self.name = self.name or param.name
@@ -968,19 +825,18 @@ def isolate_self(
 def collect_params(
     function: Callable[..., Any],
     parameters: dict[str, inspect.Parameter] | None = None,
-) -> tuple[str | None, list[ParamInfo], dict[str, Injection]]:
+) -> tuple[str | None, list[ParamInfo]]:
     """Collect all parameters in a function.
 
     Optionally accepts a `{str: inspect.Parameter}` dict as an optimization.
 
-    Returns: (`cog parameter`, `interaction parameter`, `param infos`, `injections`)
+    Returns: (`interaction parameter`, `param infos`)
     """
     inter_param, parameters = isolate_self(function, parameters)
 
     doc = disnake.utils.parse_docstring(function)["params"]
 
     paraminfos: list[ParamInfo] = []
-    injections: dict[str, Injection] = {}
 
     for parameter in parameters.values():
         if parameter.kind in [parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD]:
@@ -989,12 +845,7 @@ def collect_params(
             msg = "Positional-only parameters cannot be used in commands"
             raise TypeError(msg)
 
-        default = parameter.default
-        if isinstance(default, Injection):
-            injections[parameter.name] = default
-        elif parameter.annotation in Injection._registered:
-            injections[parameter.name] = Injection._registered[parameter.annotation]
-        elif issubclass_(parameter.annotation, CommandInteraction):
+        if issubclass_(parameter.annotation, CommandInteraction):
             if inter_param is None:
                 inter_param = parameter
             else:
@@ -1004,22 +855,7 @@ def collect_params(
             paraminfo = ParamInfo.from_param(parameter, {}, doc)
             paraminfos.append(paraminfo)
 
-    return (
-        inter_param.name if inter_param else None,
-        paraminfos,
-        injections,
-    )
-
-
-def collect_nested_params(function: Callable[..., Any]) -> list[ParamInfo]:
-    """Collect all options from a function"""
-    # TODO: Have these be actually sorted properly and not have injections always at the end
-    _, paraminfos, injections = collect_params(function)
-
-    for injection in injections.values():
-        paraminfos += collect_nested_params(injection.function)
-
-    return sorted(paraminfos, key=lambda param: not param.required)
+    return (inter_param.name if inter_param else None, paraminfos)
 
 
 def format_kwargs(
@@ -1040,22 +876,6 @@ def format_kwargs(
     return kwargs
 
 
-async def run_injections(
-    injections: dict[str, Injection],
-    interaction: CommandInteraction,
-    /,
-    *args: Any,
-    **kwargs: Any,
-) -> dict[str, Any]:
-    """Run and resolve a list of injections"""
-
-    async def _helper(name: str, injection: Injection) -> tuple[str, Any]:
-        return name, await call_param_func(injection.function, interaction, *args, **kwargs)
-
-    resolved = await asyncio.gather(*(_helper(name, i) for name, i in injections.items()))
-    return dict(resolved)
-
-
 async def call_param_func(
     function: Callable[..., T],
     interaction: CommandInteraction,
@@ -1064,9 +884,8 @@ async def call_param_func(
     **kwargs: Any,
 ) -> T:
     """Call a function utilizing ParamInfo"""
-    inter_param, paraminfos, injections = collect_params(function)
+    inter_param, paraminfos = collect_params(function)
     formatted_kwargs = format_kwargs(interaction, inter_param, *args, **kwargs)
-    formatted_kwargs.update(await run_injections(injections, interaction, *args, **kwargs))
     kwargs = formatted_kwargs
 
     for param in paraminfos:
@@ -1088,25 +907,13 @@ def expand_params(command: AnySlashCommand) -> list[Option]:
     parameters = get_signature_parameters(command.callback)
     # pass `parameters` down to avoid having to call `get_signature_parameters(func)` another time,
     # which may cause side effects with deferred annotations and warnings
-    inter_param, params, injections = collect_params(command.callback, parameters)
+    inter_param, params = collect_params(command.callback, parameters)
 
     if inter_param is None:
         msg = f"Couldn't find an interaction parameter in {command.callback}"
         raise TypeError(msg)
 
-    for injection in injections.values():
-        collected = collect_nested_params(injection.function)
-        if injection.autocompleters:
-            lookup = {p.name: p for p in collected}
-            for name, func in injection.autocompleters.items():
-                param = lookup.get(name)
-                if param is None:
-                    msg = f"Option '{name}' doesn't exist in '{command.qualified_name}'"
-                    raise ValueError(msg)
-                param.autocomplete = func
-        params += collected
-
-    params = sorted(params, key=lambda param: not param.required)
+    params.sort(key=lambda param: not param.required)
 
     # update connectors and autocompleters
     for param in params:
@@ -1349,164 +1156,3 @@ def Param(
         max_length=max_length,
         file_types=file_types,
     )
-
-
-param = Param
-
-
-def inject(
-    function: Callable[..., Any],
-    *,
-    autocompleters: dict[str, Callable] | None = None,
-) -> Any:
-    r"""A special function to use the provided function for injections.
-    This should be assigned to a parameter of a function representing your slash command.
-
-    .. versionadded:: 2.3
-
-    .. versionchanged:: 2.6
-        Added ``autocompleters`` keyword-only argument.
-
-    Parameters
-    ----------
-    function: Callable
-        The injection function.
-    autocompleters: :class:`dict`\[:class:`str`, Callable]
-        A mapping of the injection's option names to their respective autocompleters.
-
-        See also :func:`Injection.autocomplete`.
-
-        .. versionadded:: 2.6
-
-    Returns
-    -------
-    :class:`Injection`
-        The resulting injection
-
-        .. note::
-
-            The return type is annotated with ``Any`` to avoid typing issues caused by how this
-            extension works, but at runtime this is always an :class:`Injection` instance.
-            You can find more in-depth explanation :ref:`here <why_params_and_injections_return_any>`.
-    """
-    return Injection(function, autocompleters=autocompleters)
-
-
-def injection(
-    *,
-    autocompleters: dict[str, Callable] | None = None,
-) -> Callable[[Callable[..., Any]], Any]:
-    r"""Decorator interface for :func:`inject`.
-    You can then assign this value to your slash commands' parameters.
-
-    .. versionadded:: 2.6
-
-    Parameters
-    ----------
-    autocompleters: :class:`dict`\[:class:`str`, Callable]
-        A mapping of the injection's option names to their respective autocompleters.
-
-        See also :func:`Injection.autocomplete`.
-
-    Returns
-    -------
-    :class:`~collections.abc.Callable`\[[:class:`~collections.abc.Callable`\[..., :data:`~typing.Any`]], :class:`Injection`]
-        Decorator which turns your injection function into actual :class:`Injection`.
-
-        .. note::
-
-            The decorator return type is annotated with ``Any`` to avoid typing issues caused by how this
-            extension works, but at runtime this is always an :class:`Injection` instance.
-            You can find more in-depth explanation :ref:`here <why_params_and_injections_return_any>`.
-    """
-
-    def decorator(function: Callable[..., Any]) -> Injection:
-        return inject(function, autocompleters=autocompleters)
-
-    return decorator
-
-
-TChoice = TypeVar("TChoice", bound="ApplicationCommandOptionChoiceValue")
-
-
-def option_enum(choices: dict[str, TChoice] | list[TChoice], **kwargs: TChoice) -> type[TChoice]:
-    r"""A utility function to create an enum type.
-    Returns a new :class:`~enum.Enum` based on the provided parameters.
-
-    .. versionadded:: 2.1
-
-    Parameters
-    ----------
-    choices: :class:`dict`\[:class:`str`, :class:`Any`] | :class:`list`\[:class:`Any`]
-        A name/value mapping of choices, or a list of values whose stringified representations
-        will be used as the names.
-    **kwargs
-        Name/value pairs to use instead of the ``choices`` parameter.
-    """
-    if isinstance(choices, list):
-        choices = {str(i): i for i in choices}
-
-    choices = choices or kwargs
-    first, *_ = choices.values()
-    return enum.Enum("", choices, type=type(first))  # pyright: ignore[reportReturnType]
-
-
-class ConverterMethod(classmethod):
-    """A class to help register a method as a converter method."""
-
-    def __set_name__(self, owner: Any, name: str) -> None:
-        # this feels wrong
-        function = self.__get__(None, owner)
-        ParamInfo._registered_converters[owner] = function
-        owner.__discord_converter__ = function
-
-
-# due to a bug in pylance classmethod subclasses do not actually work properly
-if TYPE_CHECKING:
-    converter_method = classmethod
-else:
-
-    def converter_method(function: Any) -> ConverterMethod:
-        """A decorator to register a method as the converter method.
-
-        .. versionadded:: 2.3
-        """
-        return ConverterMethod(function)
-
-
-def register_injection(
-    function: InjectionCallback[P, T],
-    *,
-    autocompleters: dict[str, Callable] | None = None,
-) -> Injection[P, T]:
-    """A decorator to register a global injection.
-
-    .. versionadded:: 2.3
-
-    .. versionchanged:: 2.6
-        Now returns :class:`.Injection`.
-
-    .. versionchanged:: 2.6
-        Added ``autocompleters`` keyword-only argument.
-
-    Raises
-    ------
-    TypeError
-        Injection doesn't have a return annotation,
-        or tries to overwrite builtin types.
-
-    Returns
-    -------
-    :class:`Injection`
-        The injection being registered.
-    """
-    tp = get_signature_return(function)
-
-    if tp is inspect.Parameter.empty:
-        msg = "Injection must have a return annotation"
-        raise TypeError(msg)
-    if tp in ParamInfo.TYPES:
-        msg = "Injection cannot overwrite builtin types"
-        raise TypeError(msg)
-
-    return Injection.register(function, tp, autocompleters=autocompleters)
