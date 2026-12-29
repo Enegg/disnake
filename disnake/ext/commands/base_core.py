@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 from abc import ABC
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias, TypedDict, TypeVar, overload
@@ -57,26 +56,6 @@ __all__ = (
 
 T = TypeVar("T")
 AppCommandT = TypeVar("AppCommandT", bound="InvokableApplicationCommand")
-
-
-def _get_overridden_method(method):
-    return getattr(method.__func__, "__cog_special_method__", method)
-
-
-def wrap_callback(coro):
-    @functools.wraps(coro)
-    async def wrapped(*args, **kwargs):
-        try:
-            ret = await coro(*args, **kwargs)
-        except CommandError:
-            raise
-        except asyncio.CancelledError:
-            return None
-        except Exception as exc:
-            raise CommandInvokeError(exc) from exc
-        return ret
-
-    return wrapped
 
 
 class AppCmdIndex(NamedTuple):

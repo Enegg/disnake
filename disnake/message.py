@@ -134,7 +134,6 @@ async def _edit_handler(
         embeds=embeds,
         files=files,
         attachments=attachments,
-        suppress_embeds=suppress_embeds,
         flags=flags,
         components=components,
         allowed_mentions=allowed_mentions,
